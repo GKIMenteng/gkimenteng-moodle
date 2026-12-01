@@ -1,0 +1,113 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ---------- Helpers ---------- */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'administrator';
+    }
+
+    function isTeacher() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'administrator'];
+    }
+
+    // Shape of a self-service signup document. Role is always forced to 'student'.
+    function validNewProfile() {
+      return request.resource.data.uid == request.auth.uid
+        && request.resource.data.role == 'student'
+        && request.resource.data.active == true
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'name', 'email', 'role', 'photoURL', 'active', 'createdAt', 'updatedAt']
+           )
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+    }
+
+    // Shape of a course document.
+    function validCourse() {
+      return request.resource.data.keys().hasOnly(
+               ['title', 'category', 'teacher', 'teacherId', 'lessons', 'students',
+                'status', 'progress', 'color', 'createdAt', 'updatedAt']
+             )
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.category is string
+        && request.resource.data.teacher is string
+        && request.resource.data.teacherId is string
+        && request.resource.data.lessons is number
+        && request.resource.data.lessons >= 0
+        && request.resource.data.students is number
+        && request.resource.data.students >= 0
+        && request.resource.data.status in ['published', 'archived']
+        && request.resource.data.progress is number
+        && request.resource.data.progress >= 0
+        && request.resource.data.progress <= 100;
+    }
+
+    /* ---------- User profiles ---------- */
+    match /users/{userId} {
+      // A user can read their own profile; administrators can read any profile.
+      allow read: if isOwner(userId) || isAdmin();
+
+      // Users may create only their own document, with the student role and their own email.
+      allow create: if isOwner(userId) && validNewProfile();
+
+      // Owners may edit only safe fields (never role / active / uid / email).
+      // Administrators may edit any field (e.g. promote a user).
+      allow update: if isAdmin()
+        || (isOwner(userId)
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.active == resource.data.active
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['name', 'photoURL', 'updatedAt']));
+
+      // Only administrators may delete profiles.
+      allow delete: if isAdmin();
+    }
+
+    /* ---------- Courses ---------- */
+    match /courses/{courseId} {
+      // Any signed-in member can browse courses.
+      allow read: if isSignedIn();
+
+      // Teachers and admins can create; teachers own what they create.
+      allow create: if isTeacher()
+        && validCourse()
+        && (request.resource.data.teacherId == request.auth.uid || isAdmin());
+
+      // Admins can edit any course. Teachers can edit only their own,
+      // and cannot reassign ownership to someone else.
+      allow update: if isAdmin()
+        || (isSignedIn()
+            && resource.data.teacherId == request.auth.uid
+            && request.resource.data.teacherId == resource.data.teacherId);
+
+      // Admins can delete any course; teachers can delete only their own.
+      allow delete: if isAdmin()
+        || (isSignedIn() && resource.data.teacherId == request.auth.uid);
+    }
+
+    /* ---------- Deny everything else by default ---------- */
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
