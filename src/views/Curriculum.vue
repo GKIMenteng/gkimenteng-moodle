@@ -33,6 +33,31 @@ const typeMeta = {
 }
 const meta = (type) => typeMeta[type] || typeMeta.text
 
+const parseUrl = (value) => {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
+}
+const youtubeId = (value) => {
+  const url = parseUrl(value)
+  if (!url) return ''
+  if (url.hostname === 'youtu.be') return url.pathname.slice(1).split('/')[0]
+  if (/(^|\.)youtube(-nocookie)?\.com$/.test(url.hostname)) {
+    const parts = url.pathname.split('/').filter(Boolean)
+    if (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') return parts[1] || ''
+    return url.searchParams.get('v') || ''
+  }
+  return ''
+}
+const vimeoId = (value) => {
+  const url = parseUrl(value)
+  if (!url || !/(^|\.)vimeo\.com$/.test(url.hostname)) return ''
+  const match = url.pathname.match(/(\d+)/)
+  return match ? match[1] : ''
+}
+
 const materialKey = (chapter, section, material) =>
   materialProgressKey(chapter.id, section.id, material.id)
 const lessonKey = (lesson) => lessonProgressKey(lesson.id)
@@ -71,6 +96,14 @@ const closePreview = async () => {
   if (!auth.isTeacher) await stopProgress()
   preview.value = null
 }
+const videoEmbedUrl = computed(() => {
+  if (preview.value?.type !== 'video' || !preview.value.url) return ''
+  const youtube = youtubeId(preview.value.url)
+  if (youtube) return `https://www.youtube.com/embed/${youtube}`
+  const vimeo = vimeoId(preview.value.url)
+  if (vimeo) return `https://player.vimeo.com/video/${vimeo}`
+  return ''
+})
 
 const isCollapsed = (id) => collapsed.value.has(id)
 const toggle = (id) => {
@@ -528,7 +561,7 @@ onMounted(() => {
     </Modal>
 
     <!-- Preview -->
-    <Modal :open="Boolean(preview)" :title="preview?.title || 'Material'" @close="closePreview">
+    <Modal :open="Boolean(preview)" :title="preview?.title || 'Material'" wide @close="closePreview">
       <div v-if="preview" class="space-y-4">
         <div class="flex flex-wrap items-center gap-2">
           <span class="badge ring-1" :class="meta(preview.type).cls">{{ meta(preview.type).label }}</span>
@@ -561,10 +594,61 @@ onMounted(() => {
           </p>
         </div>
 
-        <p v-if="preview.content" class="whitespace-pre-wrap leading-relaxed text-slate-600">{{ preview.content }}</p>
-        <a v-if="preview.url" :href="preview.url" target="_blank" rel="noopener" class="btn-gold w-full justify-center py-3">
-          <ExternalLink class="h-4 w-4" /> Open resource
+        <template v-if="preview.type === 'video' && preview.url">
+          <iframe
+            v-if="videoEmbedUrl"
+            :src="videoEmbedUrl"
+            class="aspect-video w-full rounded-xl bg-black ring-1 ring-slate-200"
+            title="Video preview"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen
+          />
+          <video
+            v-else
+            :src="preview.url"
+            controls
+            preload="metadata"
+            class="max-h-[70vh] w-full rounded-xl bg-black ring-1 ring-slate-200"
+          />
+        </template>
+
+        <audio
+          v-else-if="preview.type === 'audio' && preview.url"
+          :src="preview.url"
+          controls
+          preload="metadata"
+          class="w-full"
+        />
+
+        <iframe
+          v-else-if="preview.type === 'pdf' && preview.url"
+          :src="preview.url"
+          class="h-[70vh] w-full rounded-xl bg-white ring-1 ring-slate-200"
+          title="PDF preview"
+        />
+
+        <a
+          v-else-if="preview.type === 'link' && preview.url"
+          :href="preview.url"
+          target="_blank"
+          rel="noopener"
+          class="btn-gold w-full justify-center py-3"
+        >
+          <ExternalLink class="h-4 w-4" /> Open link
         </a>
+
+        <p v-if="preview.content" class="whitespace-pre-wrap leading-relaxed text-slate-600">{{ preview.content }}</p>
+
+        <a
+          v-if="preview.url && ['video', 'audio', 'pdf'].includes(preview.type)"
+          :href="preview.url"
+          target="_blank"
+          rel="noopener"
+          class="inline-flex items-center gap-1.5 text-xs font-semibold text-gold-700 transition hover:text-gold-800 hover:underline"
+        >
+          <ExternalLink class="h-3.5 w-3.5" /> Open in new tab
+        </a>
+
         <p v-if="!preview.content && !preview.url" class="text-sm text-slate-400">
           This material does not have any content yet.
         </p>
