@@ -8,6 +8,13 @@ const byOrder = (a, b) =>
   (Number(a.order) || 0) - (Number(b.order) || 0)
   || String(a.title || '').localeCompare(String(b.title || ''))
 const sortTree = (items) => [...items].sort(byOrder)
+const upsertById = (items, item) => {
+  const index = items.findIndex(entry => entry.id === item.id)
+  if (index === -1) return [...items, item]
+  const next = [...items]
+  next[index] = item
+  return next
+}
 
 export const useCourseContentStore = defineStore('courseContent', () => {
   const lessons = ref([])
@@ -17,10 +24,12 @@ export const useCourseContentStore = defineStore('courseContent', () => {
   const questions = ref({})
   const submissions = ref({})
   const responses = ref({})
+  const progress = ref({})
   const activeCourseId = ref('')
   const loading = ref(false)
   const saving = ref(false)
   const error = ref('')
+  const progressError = ref('')
   let loadToken = 0
 
   const gradeItems = computed(() => [
@@ -118,28 +127,41 @@ export const useCourseContentStore = defineStore('courseContent', () => {
         }))
         return sortTree(tree)
       }
+      const loadProgress = async () => {
+        if (!userId || canManage) return []
+        const snapshot = await api.getDocs(
+          api.collection(db, ...collectionPath(courseId, `progress/${userId}/items`)),
+        )
+        return snapshot.docs.map(normalize)
+      }
 
-      const [lessonItems, quizItems, assignmentItems, chapterItems] = await Promise.all([
-        loadCollection('lessons'),
-        loadCollection('quizzes'),
-        loadCollection('assignments'),
-        loadStructure(),
-      ])
+      const [lessonItems, quizItems, assignmentItems, chapterItems, progressItems] =
+        await Promise.all([
+          loadCollection('lessons'),
+          loadCollection('quizzes'),
+          loadCollection('assignments'),
+          loadStructure(),
+          loadProgress(),
+        ])
 
       const questionGroups = await Promise.all(quizItems.map(async (quiz) => {
         const questionSnapshot = await api.getDocs(
           api.collection(db, ...collectionPath(courseId, `quizzes/${quiz.id}/questions`)),
         )
-        const questionItems = await Promise.all(questionSnapshot.docs.map(async (questionDoc) => {
+        let answerKeys = {}
+        if (canManage) {
+          const keySnapshot = await api.getDocs(
+            api.collection(db, ...collectionPath(courseId, `quizzes/${quiz.id}/answerKeys`)),
+          )
+          answerKeys = Object.fromEntries(
+            keySnapshot.docs.map(key => [key.id, key.data().answer || '']),
+          )
+        }
+        const questionItems = questionSnapshot.docs.map((questionDoc) => {
           const question = normalize(questionDoc)
-          if (canManage) {
-            const key = await api.getDoc(api.doc(
-              db, ...collectionPath(courseId, `quizzes/${quiz.id}/answerKeys/${question.id}`),
-            ))
-            question.answer = key.exists() ? key.data().answer : ''
-          }
+          if (canManage) question.answer = answerKeys[question.id] || ''
           return question
-        }))
+        })
         return [quiz.id, questionItems]
       }))
       const questionData = Object.fromEntries(questionGroups)
@@ -174,6 +196,7 @@ export const useCourseContentStore = defineStore('courseContent', () => {
       questions.value = questionData
       submissions.value = submissionData
       responses.value = Object.fromEntries(responseGroups)
+      progress.value = Object.fromEntries(progressItems.map(item => [item.id, item]))
     } catch (e) {
       if (token !== loadToken) return
       error.value = e?.message || 'Unable to load course content.'
@@ -227,47 +250,62 @@ export const useCourseContentStore = defineStore('courseContent', () => {
     }
   }
 
-  const saveLesson = (courseId, id, lesson) => saveDocument(
-    collectionPath(courseId, 'lessons'),
-    id,
-    {
+  const saveLesson = async (courseId, id, lesson) => {
+    const fields = {
       title: String(lesson.title || '').trim().slice(0, 120),
       type: lesson.type || 'text',
       duration: String(lesson.duration || '').trim().slice(0, 40),
       content: String(lesson.content || '').trim().slice(0, 10000),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(collectionPath(courseId, 'lessons'), id, fields, !id)
+    const existing = lessons.value.find(item => item.id === savedId)
+    lessons.value = upsertById(lessons.value, { ...existing, ...fields, id: savedId })
+    return savedId
+  }
 
-  const removeLesson = (courseId, id) =>
-    deleteDocument(collectionPath(courseId, 'lessons'), id)
+  const removeLesson = async (courseId, id) => {
+    await deleteDocument(collectionPath(courseId, 'lessons'), id)
+    lessons.value = lessons.value.filter(item => item.id !== id)
+  }
 
-  const saveChapter = (courseId, id, chapter) => saveDocument(
-    collectionPath(courseId, 'chapters'),
-    id,
-    {
+  const saveChapter = async (courseId, id, chapter) => {
+    const fields = {
       title: String(chapter.title || '').trim().slice(0, 120),
       description: String(chapter.description || '').trim().slice(0, 2000),
       order: Math.min(9999, Math.max(0, Number(chapter.order) || 0)),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(collectionPath(courseId, 'chapters'), id, fields, !id)
+    const existing = chapters.value.find(item => item.id === savedId)
+    chapters.value = sortTree(upsertById(chapters.value, {
+      ...existing, ...fields, id: savedId, sections: existing?.sections || [],
+    }))
+    return savedId
+  }
 
-  const saveSection = (courseId, chapterId, id, section) => saveDocument(
-    collectionPath(courseId, `chapters/${chapterId}/sections`),
-    id,
-    {
+  const saveSection = async (courseId, chapterId, id, section) => {
+    const fields = {
       title: String(section.title || '').trim().slice(0, 120),
       description: String(section.description || '').trim().slice(0, 2000),
       order: Math.min(9999, Math.max(0, Number(section.order) || 0)),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(
+      collectionPath(courseId, `chapters/${chapterId}/sections`), id, fields, !id,
+    )
+    chapters.value = chapters.value.map(chapter => {
+      if (chapter.id !== chapterId) return chapter
+      const existing = chapter.sections.find(item => item.id === savedId)
+      return {
+        ...chapter,
+        sections: sortTree(upsertById(chapter.sections, {
+          ...existing, ...fields, id: savedId, materials: existing?.materials || [],
+        })),
+      }
+    })
+    return savedId
+  }
 
-  const saveMaterial = (courseId, chapterId, sectionId, id, material) => saveDocument(
-    collectionPath(courseId, `chapters/${chapterId}/sections/${sectionId}/materials`),
-    id,
-    {
+  const saveMaterial = async (courseId, chapterId, sectionId, id, material) => {
+    const fields = {
       title: String(material.title || '').trim().slice(0, 120),
       type: ['text', 'video', 'audio', 'pdf', 'link'].includes(material.type)
         ? material.type
@@ -276,9 +314,79 @@ export const useCourseContentStore = defineStore('courseContent', () => {
       content: String(material.content || '').trim().slice(0, 20000),
       url: String(material.url || '').trim().slice(0, 2048),
       order: Math.min(9999, Math.max(0, Number(material.order) || 0)),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(
+      collectionPath(courseId, `chapters/${chapterId}/sections/${sectionId}/materials`),
+      id,
+      fields,
+      !id,
+    )
+    chapters.value = chapters.value.map(chapter => {
+      if (chapter.id !== chapterId) return chapter
+      return {
+        ...chapter,
+        sections: chapter.sections.map(section => {
+          if (section.id !== sectionId) return section
+          const existing = section.materials.find(item => item.id === savedId)
+          return {
+            ...section,
+            materials: sortTree(upsertById(section.materials, {
+              ...existing, ...fields, id: savedId,
+            })),
+          }
+        }),
+      }
+    })
+    return savedId
+  }
+
+  const saveProgress = async (courseId, userId, itemId, user, payload) => {
+    if (!courseId || !userId || !itemId) return
+    progressError.value = ''
+    const { api, db } = await getFirestoreApi()
+    const ref = api.doc(db, ...collectionPath(courseId, `progress/${userId}/items`), itemId)
+    const existing = progress.value[itemId]
+    const timestamp = api.serverTimestamp()
+    const seconds = Math.max(0, Math.round(Number(payload.seconds) || 0))
+    const required = Math.max(0, Math.round(Number(payload.requiredSeconds) || 0))
+    const finished = Boolean(payload.completed) || (required > 0 && seconds >= required)
+
+    try {
+      if (!existing) {
+        const data = {
+          studentId: userId,
+          studentName: String(user?.name || 'Student').slice(0, 80),
+          status: finished ? 'completed' : 'in-progress',
+          secondsSpent: seconds,
+          requiredSeconds: required,
+          firstOpenedAt: timestamp,
+          lastSeenAt: timestamp,
+          completedAt: finished ? timestamp : null,
+          updatedAt: timestamp,
+        }
+        await api.setDoc(ref, data)
+        progress.value = { ...progress.value, [itemId]: { id: itemId, ...data } }
+        return
+      }
+
+      const hasCompletedAt = Boolean(existing.completedAt)
+      const wasComplete = hasCompletedAt || existing.status === 'completed'
+      const completed = wasComplete || finished
+      const data = {
+        secondsSpent: Math.max(Number(existing.secondsSpent) || 0, seconds),
+        requiredSeconds: required,
+        status: completed ? 'completed' : 'in-progress',
+        lastSeenAt: timestamp,
+        updatedAt: timestamp,
+      }
+      if (completed && !hasCompletedAt) data.completedAt = timestamp
+      await api.updateDoc(ref, data)
+      progress.value = { ...progress.value, [itemId]: { ...existing, ...data, id: itemId } }
+    } catch (e) {
+      progressError.value = e?.message || 'Unable to save lesson progress.'
+      throw e
+    }
+  }
 
   const removeChapter = async (courseId, chapterId) => {
     saving.value = true
@@ -298,6 +406,7 @@ export const useCourseContentStore = defineStore('courseContent', () => {
       }
       refs.push(api.doc(db, ...collectionPath(courseId, 'chapters'), chapterId))
       await commitDeletes(api, db, refs)
+      chapters.value = chapters.value.filter(chapter => chapter.id !== chapterId)
     } catch (e) {
       error.value = e?.message || 'Unable to delete the chapter.'
       throw e
@@ -322,6 +431,9 @@ export const useCourseContentStore = defineStore('courseContent', () => {
         ), sectionId),
       ]
       await commitDeletes(api, db, refs)
+      chapters.value = chapters.value.map(chapter => chapter.id === chapterId
+        ? { ...chapter, sections: chapter.sections.filter(section => section.id !== sectionId) }
+        : chapter)
     } catch (e) {
       error.value = e?.message || 'Unable to delete the section.'
       throw e
@@ -330,33 +442,55 @@ export const useCourseContentStore = defineStore('courseContent', () => {
     }
   }
 
-  const removeMaterial = (courseId, chapterId, sectionId, id) =>
-    deleteDocument(
+  const removeMaterial = async (courseId, chapterId, sectionId, id) => {
+    await deleteDocument(
       collectionPath(courseId, `chapters/${chapterId}/sections/${sectionId}/materials`),
       id,
     )
+    chapters.value = chapters.value.map(chapter => {
+      if (chapter.id !== chapterId) return chapter
+      return {
+        ...chapter,
+        sections: chapter.sections.map(section => section.id === sectionId
+          ? { ...section, materials: section.materials.filter(material => material.id !== id) }
+          : section),
+      }
+    })
+  }
 
-  const saveQuiz = (courseId, id, quiz) => saveDocument(
-    collectionPath(courseId, 'quizzes'),
-    id,
-    {
+  const saveQuiz = async (courseId, id, quiz) => {
+    const fields = {
       title: String(quiz.title || '').trim().slice(0, 120),
       type: quiz.type === 'exam' ? 'exam' : 'quiz',
       timeLimit: Math.min(600, Math.max(1, Number(quiz.timeLimit) || 10)),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(collectionPath(courseId, 'quizzes'), id, fields, !id)
+    const existing = quizzes.value.find(item => item.id === savedId)
+    quizzes.value = upsertById(quizzes.value, { ...existing, ...fields, id: savedId })
+    return savedId
+  }
 
   const saveQuestion = async (courseId, quizId, question) => {
     const path = collectionPath(courseId, `quizzes/${quizId}/questions`)
-    const questionId = await saveDocument(path, question.id, {
+    const fields = {
       prompt: String(question.prompt || '').trim().slice(0, 1000),
       type: question.type || 'short-answer',
       optionA: String(question.optionA || '').trim().slice(0, 250),
       optionB: String(question.optionB || '').trim().slice(0, 250),
       optionC: String(question.optionC || '').trim().slice(0, 250),
       optionD: String(question.optionD || '').trim().slice(0, 250),
-    }, !question.id)
+    }
+    const questionId = await saveDocument(path, question.id, fields, !question.id)
+    const existing = (questions.value[quizId] || []).find(item => item.id === questionId)
+    questions.value = {
+      ...questions.value,
+      [quizId]: upsertById(questions.value[quizId] || [], {
+        ...existing,
+        ...fields,
+        id: questionId,
+        answer: String(question.answer || existing?.answer || ''),
+      }),
+    }
     if (question.answer) {
       const { api, db } = await getFirestoreApi()
       await api.setDoc(
@@ -409,16 +543,17 @@ export const useCourseContentStore = defineStore('courseContent', () => {
     }
   }
 
-  const saveAssignment = (courseId, id, assignment) => saveDocument(
-    collectionPath(courseId, 'assignments'),
-    id,
-    {
+  const saveAssignment = async (courseId, id, assignment) => {
+    const fields = {
       title: String(assignment.title || '').trim().slice(0, 120),
       description: String(assignment.description || '').trim().slice(0, 5000),
       dueAt: new Date(`${assignment.due}T23:59:59`),
-    },
-    !id,
-  )
+    }
+    const savedId = await saveDocument(collectionPath(courseId, 'assignments'), id, fields, !id)
+    const existing = assignments.value.find(item => item.id === savedId)
+    assignments.value = upsertById(assignments.value, { ...existing, ...fields, id: savedId })
+    return savedId
+  }
 
   const submitAssignment = async (courseId, assignmentId, user, note) => {
     saving.value = true
@@ -508,11 +643,12 @@ export const useCourseContentStore = defineStore('courseContent', () => {
   }
 
   return {
-    lessons, chapters, quizzes, assignments, questions, submissions, responses,
+    lessons, chapters, quizzes, assignments, questions, submissions, responses, progress,
     activeCourseId, gradeItems, structureStats,
-    loading, saving, error, gradeRows, fetchCourseContent,
+    loading, saving, error, progressError, gradeRows, fetchCourseContent,
     saveLesson, removeLesson,
     saveChapter, removeChapter, saveSection, removeSection, saveMaterial, removeMaterial,
+    saveProgress,
     saveQuiz, saveQuestion, submitQuiz,
     saveAssignment, submitAssignment, gradeSubmission, gradeResponse,
   }

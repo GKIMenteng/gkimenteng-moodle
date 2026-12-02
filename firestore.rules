@@ -16,6 +16,10 @@ service cloud.firestore {
     //   sections/{sectionId}: title, description, order, timestamps.
     //   sections/{sectionId}/materials/{materialId}: title, type (text|video|audio|
     //   pdf|link), duration, content, url, order, timestamps.
+    // courses/{courseId}/progress/{uid}/items/{itemId}: studentId, studentName,
+    //   status (in-progress|completed), secondsSpent, requiredSeconds,
+    //   firstOpenedAt, lastSeenAt, completedAt, updatedAt. itemId is
+    //   "material:{chapterId}:{sectionId}:{materialId}" or "lesson:{lessonId}".
     // courses/{courseId}/quizzes/{quizId}: title, type, timeLimit, timestamps.
     //   questions/{questionId}: prompt, type, optionA-D, timestamps.
     //   answerKeys/{questionId}: private answer string.
@@ -373,6 +377,38 @@ service cloud.firestore {
         && request.resource.data.enrolledAt == request.time;
     }
 
+    function validProgress(userId) {
+      return request.resource.data.keys().hasAll(
+          ['studentId', 'studentName', 'status', 'secondsSpent', 'requiredSeconds',
+           'firstOpenedAt', 'lastSeenAt', 'completedAt', 'updatedAt']
+        )
+        && request.resource.data.keys().hasOnly(
+          ['studentId', 'studentName', 'status', 'secondsSpent', 'requiredSeconds',
+           'firstOpenedAt', 'lastSeenAt', 'completedAt', 'updatedAt']
+        )
+        && request.resource.data.studentId == userId
+        && request.resource.data.studentId is string
+        && request.resource.data.studentId.size() <= 128
+        && request.resource.data.studentName is string
+        && request.resource.data.studentName.size() > 0
+        && request.resource.data.studentName.size() <= 80
+        && request.resource.data.status in ['in-progress', 'completed']
+        && request.resource.data.secondsSpent is number
+        && request.resource.data.secondsSpent >= 0
+        && request.resource.data.secondsSpent <= 31536000
+        && request.resource.data.requiredSeconds is number
+        && request.resource.data.requiredSeconds >= 0
+        && request.resource.data.requiredSeconds <= 86400
+        && request.resource.data.firstOpenedAt is timestamp
+        && request.resource.data.lastSeenAt is timestamp
+        && request.resource.data.lastSeenAt == request.time
+        && (request.resource.data.completedAt == null
+          || request.resource.data.completedAt is timestamp)
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.status != 'completed'
+          || request.resource.data.completedAt is timestamp);
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
 
@@ -477,6 +513,28 @@ service cloud.firestore {
               && sectionExists(courseId, chapterId, sectionId);
           }
         }
+      }
+
+      match /progress/{userId}/items/{itemId} {
+        allow read: if isOwner(userId) || isCourseManager(courseId);
+        allow create: if isOwner(userId)
+          && canReadCourse(courseId)
+          && itemId.size() <= 200
+          && validProgress(userId)
+          && request.resource.data.firstOpenedAt == request.time;
+        allow update: if isOwner(userId)
+          && canReadCourse(courseId)
+          && itemId.size() <= 200
+          && validProgress(userId)
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.studentName == resource.data.studentName
+          && request.resource.data.firstOpenedAt == resource.data.firstOpenedAt
+          && request.resource.data.secondsSpent >= resource.data.secondsSpent
+          && (resource.data.completedAt == null
+            || request.resource.data.completedAt == resource.data.completedAt)
+          && (resource.data.status != 'completed'
+            || request.resource.data.status == 'completed');
+        allow delete: if isCourseManager(courseId);
       }
 
       match /quizzes/{quizId} {

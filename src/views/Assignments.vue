@@ -26,7 +26,6 @@ const formatDue = (value) => {
 const createAssignment = async () => {
   try {
     await content.saveAssignment(selectedCourseId.value, '', assignmentForm.value)
-    await content.fetchCourseContent(selectedCourseId.value, auth.user.id, auth.isTeacher)
     assignmentForm.value = { title: '', description: '', due: new Date().toISOString().slice(0, 10) }
   } catch {
     // The store exposes the error to the page.

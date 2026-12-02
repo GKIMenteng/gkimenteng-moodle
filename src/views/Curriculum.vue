@@ -1,16 +1,28 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useCourseSelection } from '../composables/useCourseSelection'
+import { useLessonProgress } from '../composables/useLessonProgress'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import {
-  AlertCircle, BookOpen, ChevronDown, ChevronRight, ExternalLink, FileText,
-  Layers, Link2, Loader2, Music, Pencil, Plus, Save, Trash2, Video,
+  AlertCircle, BookOpen, CheckCircle2, ChevronDown, ChevronRight, ExternalLink,
+  FileText, Layers, Link2, Loader2, Music, Pencil, Plus, Save, Trash2, Video,
 } from 'lucide-vue-next'
+import {
+  formatSeconds, lessonProgressKey, materialProgressKey, progressPercent,
+} from '../utils/progress'
 
 const route = useRoute()
 const { auth, coursesStore, content, availableCourses, selectedCourseId } = useCourseSelection()
+const {
+  requiredSeconds: sessionRequiredSeconds,
+  elapsedSeconds: sessionElapsedSeconds,
+  completed: sessionCompleted,
+  percent: sessionPercent,
+  start: startProgress,
+  stop: stopProgress,
+} = useLessonProgress({ store: content, auth, courseId: selectedCourseId })
 
 const typeMeta = {
   text: { label: 'Reading', icon: FileText, cls: 'bg-emerald-50 text-emerald-600 ring-emerald-200' },
@@ -21,8 +33,44 @@ const typeMeta = {
 }
 const meta = (type) => typeMeta[type] || typeMeta.text
 
+const materialKey = (chapter, section, material) =>
+  materialProgressKey(chapter.id, section.id, material.id)
+const lessonKey = (lesson) => lessonProgressKey(lesson.id)
+const progressFor = (key) => content.progress[key] || null
+const isDone = (key) => {
+  const item = progressFor(key)
+  return Boolean(item?.completedAt) || item?.status === 'completed'
+}
+const percentFor = (key, duration) => progressPercent(progressFor(key), duration)
+
+const progressEntries = computed(() => {
+  const entries = []
+  content.chapters.forEach(chapter => chapter.sections.forEach(section =>
+    section.materials.forEach(material => {
+      entries.push({ key: materialKey(chapter, section, material), duration: material.duration })
+    })))
+  content.lessons.forEach(lesson => {
+    entries.push({ key: lessonKey(lesson), duration: lesson.duration })
+  })
+  return entries
+})
+const courseProgress = computed(() => {
+  const total = progressEntries.value.length
+  const done = progressEntries.value.filter(entry => isDone(entry.key)).length
+  return { total, done, percent: total ? Math.round((done / total) * 100) : 0 }
+})
+
 const collapsed = ref(new Set())
 const preview = ref(null)
+
+const openPreview = (item, key) => {
+  preview.value = { ...item, progressKey: key }
+  if (!auth.isTeacher) startProgress(key, item.duration)
+}
+const closePreview = async () => {
+  if (!auth.isTeacher) await stopProgress()
+  preview.value = null
+}
 
 const isCollapsed = (id) => collapsed.value.has(id)
 const toggle = (id) => {
@@ -53,10 +101,6 @@ function emptySection() {
 function emptyMaterial() {
   return { title: '', type: 'text', duration: '', content: '', url: '', order: 0 }
 }
-
-const refresh = () => content.fetchCourseContent(
-  selectedCourseId.value, auth.user.id, auth.isTeacher,
-)
 
 const openChapter = (chapter = null) => {
   chapterEditing.value = chapter
@@ -97,7 +141,6 @@ const saveChapter = async () => {
     await content.saveChapter(
       selectedCourseId.value, chapterEditing.value?.id || '', chapterForm.value,
     )
-    await refresh()
     chapterModal.value = false
   } catch { /* surfaced by store */ }
 }
@@ -109,7 +152,6 @@ const saveSection = async () => {
       selectedCourseId.value, sectionContext.value,
       sectionEditing.value?.id || '', sectionForm.value,
     )
-    await refresh()
     sectionModal.value = false
   } catch { /* surfaced by store */ }
 }
@@ -124,7 +166,6 @@ const saveMaterial = async () => {
       materialEditing.value?.id || '',
       materialForm.value,
     )
-    await refresh()
     materialModal.value = false
   } catch { /* surfaced by store */ }
 }
@@ -133,7 +174,6 @@ const removeChapter = async (chapter) => {
   if (!confirm(`Delete chapter “${chapter.title}” with all sections and materials?`)) return
   try {
     await content.removeChapter(selectedCourseId.value, chapter.id)
-    await refresh()
   } catch { /* surfaced by store */ }
 }
 
@@ -141,7 +181,6 @@ const removeSection = async (chapter, section) => {
   if (!confirm(`Delete section “${section.title}” with all materials?`)) return
   try {
     await content.removeSection(selectedCourseId.value, chapter.id, section.id)
-    await refresh()
   } catch { /* surfaced by store */ }
 }
 
@@ -151,7 +190,6 @@ const removeMaterial = async (chapter, section, material) => {
     await content.removeMaterial(
       selectedCourseId.value, chapter.id, section.id, material.id,
     )
-    await refresh()
   } catch { /* surfaced by store */ }
 }
 
@@ -177,9 +215,9 @@ onMounted(() => {
       </select>
     </div>
 
-    <div v-if="content.error || coursesStore?.error" class="mb-6 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+    <div v-if="content.error || content.progressError || coursesStore?.error" class="mb-6 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
       <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-      {{ content.error || coursesStore.error }}
+      {{ content.error || content.progressError || coursesStore.error }}
     </div>
 
     <div v-if="content.loading" class="card grid place-items-center gap-3 p-12 text-center">
@@ -227,6 +265,19 @@ onMounted(() => {
             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Unsectioned</p>
             <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.legacy }}</p>
           </div>
+        </div>
+      </div>
+
+      <div v-if="!auth.isTeacher && courseProgress.total" class="card mb-6 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Your course progress</p>
+            <p class="font-display text-2xl font-bold text-ink-950">{{ courseProgress.percent }}%</p>
+          </div>
+          <p class="text-sm text-slate-500">{{ courseProgress.done }} of {{ courseProgress.total }} materials completed</p>
+        </div>
+        <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
+          <div class="h-2 rounded-full bg-gradient-to-r from-gold-300 to-gold-500 transition-all duration-700" :style="{ width: courseProgress.percent + '%' }" />
         </div>
       </div>
 
@@ -313,13 +364,21 @@ onMounted(() => {
                   <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(material.type).cls">
                     <component :is="meta(material.type).icon" class="h-4 w-4" />
                   </div>
-                  <button class="min-w-0 flex-1 text-left" @click="preview = material">
+                  <button class="min-w-0 flex-1 text-left" @click="openPreview(material, materialKey(chapter, section, material))">
                     <p class="truncate text-sm font-medium text-ink-950">{{ material.title }}</p>
                     <p class="text-xs text-slate-400">
                       {{ meta(material.type).label }}<span v-if="material.duration"> · {{ material.duration }}</span>
                     </p>
                   </button>
-                  <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="preview = material">
+                  <template v-if="!auth.isTeacher">
+                    <span v-if="isDone(materialKey(chapter, section, material))" class="badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                      <CheckCircle2 class="h-3.5 w-3.5" /> Done
+                    </span>
+                    <span v-else-if="percentFor(materialKey(chapter, section, material), material.duration) > 0" class="badge bg-gold-50 text-gold-700 ring-1 ring-gold-200">
+                      {{ percentFor(materialKey(chapter, section, material), material.duration) }}%
+                    </span>
+                  </template>
+                  <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(material, materialKey(chapter, section, material))">
                     Preview
                   </button>
                   <div v-if="auth.isTeacher" class="flex gap-1">
@@ -361,13 +420,21 @@ onMounted(() => {
             <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(lesson.type).cls">
               <component :is="meta(lesson.type).icon" class="h-4 w-4" />
             </div>
-            <button class="min-w-0 flex-1 text-left" @click="preview = lesson">
+            <button class="min-w-0 flex-1 text-left" @click="openPreview(lesson, lessonKey(lesson))">
               <p class="truncate text-sm font-medium text-ink-950">{{ lesson.title }}</p>
               <p class="text-xs text-slate-400">
                 {{ meta(lesson.type).label }}<span v-if="lesson.duration"> · {{ lesson.duration }}</span>
               </p>
             </button>
-            <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="preview = lesson">
+            <template v-if="!auth.isTeacher">
+              <span v-if="isDone(lessonKey(lesson))" class="badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                <CheckCircle2 class="h-3.5 w-3.5" /> Done
+              </span>
+              <span v-else-if="percentFor(lessonKey(lesson), lesson.duration) > 0" class="badge bg-gold-50 text-gold-700 ring-1 ring-gold-200">
+                {{ percentFor(lessonKey(lesson), lesson.duration) }}%
+              </span>
+            </template>
+            <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(lesson, lessonKey(lesson))">
               Preview
             </button>
           </div>
@@ -461,12 +528,39 @@ onMounted(() => {
     </Modal>
 
     <!-- Preview -->
-    <Modal :open="Boolean(preview)" :title="preview?.title || 'Material'" @close="preview = null">
+    <Modal :open="Boolean(preview)" :title="preview?.title || 'Material'" @close="closePreview">
       <div v-if="preview" class="space-y-4">
         <div class="flex flex-wrap items-center gap-2">
           <span class="badge ring-1" :class="meta(preview.type).cls">{{ meta(preview.type).label }}</span>
           <span v-if="preview.duration" class="text-xs text-slate-400">{{ preview.duration }}</span>
+          <span v-if="!auth.isTeacher && sessionCompleted" class="badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+            <CheckCircle2 class="h-3.5 w-3.5" /> Completed
+          </span>
         </div>
+
+        <div v-if="!auth.isTeacher && preview.progressKey" class="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200">
+          <div class="flex items-center justify-between text-xs font-semibold">
+            <span :class="sessionCompleted ? 'text-emerald-700' : 'text-slate-500'">
+              {{ sessionCompleted ? 'Completed' : 'Learning progress' }}
+            </span>
+            <span class="text-slate-500">{{ sessionPercent }}%</span>
+          </div>
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+            <div
+              class="h-2 rounded-full transition-all duration-500"
+              :class="sessionCompleted ? 'bg-emerald-500' : 'bg-gradient-to-r from-gold-300 to-gold-500'"
+              :style="{ width: sessionPercent + '%' }"
+            />
+          </div>
+          <p class="mt-2 text-xs text-slate-400">
+            <template v-if="sessionCompleted">This material is complete.</template>
+            <template v-else-if="sessionRequiredSeconds > 0">
+              Stay on this material for {{ formatSeconds(sessionRequiredSeconds) }} to complete it — {{ formatSeconds(sessionElapsedSeconds) }} so far. Keep this window open while studying so your time is counted.
+            </template>
+            <template v-else>Open the resource to mark this material complete.</template>
+          </p>
+        </div>
+
         <p v-if="preview.content" class="whitespace-pre-wrap leading-relaxed text-slate-600">{{ preview.content }}</p>
         <a v-if="preview.url" :href="preview.url" target="_blank" rel="noopener" class="btn-gold w-full justify-center py-3">
           <ExternalLink class="h-4 w-4" /> Open resource

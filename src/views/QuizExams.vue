@@ -63,7 +63,6 @@ const saveQuiz = async () => {
   if (!selectedCourseId.value || content.saving) return
   try {
     const id = await content.saveQuiz(selectedCourseId.value, '', quizForm.value)
-    await content.fetchCourseContent(selectedCourseId.value, auth.user.id, auth.isTeacher)
     selectedQuizId.value = id
     quizForm.value = { title: '', type: 'quiz', timeLimit: 10 }
   } catch {
@@ -75,7 +74,6 @@ const addQuestion = async () => {
   if (!selectedQuiz.value || content.saving) return
   try {
     await content.saveQuestion(selectedCourseId.value, selectedQuiz.value.id, questionForm.value)
-    await content.fetchCourseContent(selectedCourseId.value, auth.user.id, auth.isTeacher)
     questionForm.value = emptyQuestion()
   } catch {
     // The store exposes the error to the page.

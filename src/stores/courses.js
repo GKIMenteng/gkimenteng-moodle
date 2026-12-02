@@ -68,6 +68,16 @@ export const useCoursesStore = defineStore('courses', () => {
     }
     try {
       const { api, db } = await getFirestoreApi()
+      try {
+        const snapshot = await api.getDocs(api.query(
+          api.collectionGroup(db, 'enrollments'),
+          api.where('studentId', '==', userId),
+        ))
+        enrolledIds.value = new Set(snapshot.docs.map(doc => doc.ref.parent.parent.id))
+        return
+      } catch {
+        // Fall back to per-course lookups if the collection group query is unavailable.
+      }
       const checks = await Promise.all(courses.value.map(async (course) => {
         const enrollment = await api.getDoc(api.doc(
           db, COLLECTION, course.id, 'enrollments', userId,
@@ -128,8 +138,12 @@ export const useCoursesStore = defineStore('courses', () => {
     try {
       const { api, db } = await getFirestoreApi()
       const ref = api.doc(api.collection(db, COLLECTION))
-      await api.setDoc(ref, buildDoc(payload, owner, api))
-      await fetchCourses()
+      const fields = buildDoc(payload, owner, api)
+      await api.setDoc(ref, fields)
+      courses.value = sortCourses([
+        ...courses.value,
+        normalize(ref.id, { ...fields, createdAt: api.Timestamp.now() }),
+      ])
       return ref.id
     } catch (e) {
       error.value = e?.message || 'Unable to create course.'
@@ -144,15 +158,20 @@ export const useCoursesStore = defineStore('courses', () => {
     error.value = ''
     try {
       const { api, db } = await getFirestoreApi()
-      await api.updateDoc(api.doc(db, COLLECTION, id), {
+      const fields = {
         title: String(payload.title || '').trim().slice(0, 120),
         category: String(payload.category || 'General').trim() || 'General',
         teacher: String(payload.teacher || '').trim(),
         lessons: Math.max(0, Number(payload.lessons) || 0),
         status: payload.status === 'archived' ? 'archived' : 'published',
+      }
+      await api.updateDoc(api.doc(db, COLLECTION, id), {
+        ...fields,
         updatedAt: api.serverTimestamp(),
       })
-      await fetchCourses()
+      courses.value = courses.value.map(course => course.id === id
+        ? normalize(id, { ...course, ...fields })
+        : course)
     } catch (e) {
       error.value = e?.message || 'Unable to update course.'
       throw e

@@ -48,7 +48,6 @@ const save = async () => {
     const id = await content.saveLesson(
       selectedCourseId.value, editing.value ? selectedId.value : '', form.value,
     )
-    await content.fetchCourseContent(selectedCourseId.value, auth.user.id, auth.isTeacher)
     selectedId.value = id
     editing.value = false
     form.value = emptyForm()
@@ -61,7 +60,6 @@ const remove = async (lesson) => {
   if (!confirm(`Delete “${lesson.title}”?`)) return
   try {
     await content.removeLesson(selectedCourseId.value, lesson.id)
-    await content.fetchCourseContent(selectedCourseId.value, auth.user.id, auth.isTeacher)
     if (selectedId.value === lesson.id) selectedId.value = ''
   } catch {
     // The store exposes the error to the page.
