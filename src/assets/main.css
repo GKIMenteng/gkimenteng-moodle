@@ -31,6 +31,12 @@
     scroll-behavior: smooth;
   }
 
+  @media (max-width: 639px) {
+    html {
+      font-size: 15px;
+    }
+  }
+
   body {
     @apply bg-slate-100 text-slate-800 antialiased;
     background-image:
