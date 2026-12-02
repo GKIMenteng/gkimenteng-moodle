@@ -36,7 +36,7 @@ watch(() => props.value, animateCount)
 </script>
 
 <template>
-  <div class="card card-hover group relative overflow-hidden p-6">
+  <div class="card card-hover group relative overflow-hidden p-4 sm:p-6">
     <div
       class="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-gradient-to-br opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-30"
       :class="accent"
@@ -44,16 +44,16 @@ watch(() => props.value, animateCount)
     <div class="relative flex items-start justify-between">
       <div>
         <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">{{ label }}</p>
-        <p class="mt-2 font-display text-3xl font-bold tabular-nums text-ink-950">{{ display }}</p>
+        <p class="mt-2 font-display text-2xl font-bold tabular-nums text-ink-950 sm:text-3xl">{{ display }}</p>
         <p v-if="trend" class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
           <TrendingUp class="h-3 w-3" /> {{ trend }}
         </p>
       </div>
       <div
-        class="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br text-ink-950 shadow-lg transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110"
+        class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-ink-950 shadow-lg transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110 sm:h-12 sm:w-12"
         :class="accent"
       >
-        <component :is="icon" class="h-6 w-6" />
+        <component :is="icon" class="h-5 w-5 sm:h-6 sm:w-6" />
       </div>
     </div>
   </div>

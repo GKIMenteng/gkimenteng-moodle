@@ -12,6 +12,9 @@ import {
 import {
   formatSeconds, lessonProgressKey, materialProgressKey, progressPercent,
 } from '../utils/progress'
+import {
+  driveFileId, isDriveConfigured, preloadGoogleDrive, uploadMaterialFile,
+} from '../utils/googleDrive'
 
 const route = useRoute()
 const { auth, coursesStore, content, availableCourses, selectedCourseId } = useCourseSelection()
@@ -124,6 +127,10 @@ const materialModal = ref(false)
 const materialEditing = ref(null)
 const materialContext = ref({ chapterId: '', sectionId: '' })
 const materialForm = ref(emptyMaterial())
+const materialFile = ref(null)
+const materialUploading = ref(false)
+const materialUploadProgress = ref(0)
+const materialUploadError = ref('')
 
 function emptyChapter() {
   return { title: '', description: '', order: 0 }
@@ -133,6 +140,65 @@ function emptySection() {
 }
 function emptyMaterial() {
   return { title: '', type: 'text', duration: '', content: '', url: '', order: 0 }
+}
+
+const formatFileSize = (bytes) => {
+  const size = Number(bytes) || 0
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const resetMaterialUpload = () => {
+  materialFile.value = null
+  materialUploading.value = false
+  materialUploadProgress.value = 0
+  materialUploadError.value = ''
+}
+
+const readAudioDuration = (file) => {
+  if (materialForm.value.duration) return
+  const audio = document.createElement('audio')
+  const objectUrl = URL.createObjectURL(file)
+  audio.preload = 'metadata'
+  audio.onloadedmetadata = () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      materialForm.value.duration = formatSeconds(audio.duration)
+    }
+    URL.revokeObjectURL(objectUrl)
+  }
+  audio.onerror = () => URL.revokeObjectURL(objectUrl)
+  audio.src = objectUrl
+}
+
+const handleMaterialFile = (event) => {
+  const file = event.target.files?.[0] || null
+  materialUploadError.value = ''
+  if (!file) {
+    materialFile.value = null
+    return
+  }
+  const type = materialForm.value.type
+  const valid = type === 'pdf'
+    ? file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+    : file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)
+  if (!valid) {
+    materialUploadError.value = `Choose a valid ${type === 'pdf' ? 'PDF' : 'audio'} file.`
+    materialFile.value = null
+    event.target.value = ''
+    return
+  }
+  materialFile.value = file
+  if (!materialForm.value.title.trim()) {
+    materialForm.value.title = file.name.replace(/\.[^.]+$/, '').slice(0, 120)
+  }
+  if (type === 'audio') readAudioDuration(file)
+}
+
+const closeMaterialModal = () => {
+  if (materialUploading.value) return
+  materialModal.value = false
+  resetMaterialUpload()
 }
 
 const openChapter = (chapter = null) => {
@@ -165,7 +231,9 @@ const openMaterial = (chapter, section, material = null) => {
         order: material.order ?? 0,
       }
     : { ...emptyMaterial(), order: section.materials.length }
+  resetMaterialUpload()
   materialModal.value = true
+  preloadGoogleDrive()
 }
 
 const saveChapter = async () => {
@@ -190,7 +258,37 @@ const saveSection = async () => {
 }
 
 const saveMaterial = async () => {
-  if (!selectedCourseId.value || content.saving) return
+  if (!selectedCourseId.value || content.saving || materialUploading.value) return
+  const type = materialForm.value.type
+  const usesFile = type === 'audio' || type === 'pdf'
+
+  if (usesFile && !materialFile.value && !materialForm.value.url) {
+    materialUploadError.value = `Choose a ${type === 'pdf' ? 'PDF' : 'audio'} file to upload.`
+    return
+  }
+
+  if (usesFile && materialFile.value) {
+    if (!isDriveConfigured(type)) {
+      materialUploadError.value = `Google Drive ${type} folder is not configured. Add VITE_GOOGLE_DRIVE_${type.toUpperCase()}_FOLDER_ID to .env, then restart the app.`
+      return
+    }
+    materialUploading.value = true
+    materialUploadProgress.value = 0
+    materialUploadError.value = ''
+    try {
+      const uploaded = await uploadMaterialFile(materialFile.value, type, {
+        onProgress: (value) => { materialUploadProgress.value = value },
+      })
+      materialForm.value.url = uploaded.url
+      materialFile.value = null
+    } catch (e) {
+      materialUploadError.value = e?.message || 'Unable to upload the file to Google Drive.'
+      return
+    } finally {
+      materialUploading.value = false
+    }
+  }
+
   try {
     await content.saveMaterial(
       selectedCourseId.value,
@@ -199,7 +297,7 @@ const saveMaterial = async () => {
       materialEditing.value?.id || '',
       materialForm.value,
     )
-    materialModal.value = false
+    closeMaterialModal()
   } catch { /* surfaced by store */ }
 }
 
@@ -227,6 +325,7 @@ const removeMaterial = async (chapter, section, material) => {
 }
 
 onMounted(() => {
+  preloadGoogleDrive()
   const requested = route.query.course
   if (typeof requested === 'string' && requested) selectedCourseId.value = requested
 })
@@ -239,7 +338,7 @@ onMounted(() => {
       subtitle="Structure each course into chapters, sections, and materials."
     />
 
-    <div v-if="availableCourses.length" class="mb-6 max-w-md">
+    <div v-if="availableCourses.length" class="mb-6 w-full sm:max-w-md">
       <label class="label" for="curriculum-course">Course</label>
       <select id="curriculum-course" v-model="selectedCourseId" class="input">
         <option v-for="course in availableCourses" :key="course.id" :value="course.id">
@@ -262,8 +361,8 @@ onMounted(() => {
     </div>
     <template v-else>
       <!-- Summary -->
-      <div class="mb-6 grid gap-4 stagger sm:grid-cols-2 xl:grid-cols-4">
-        <div class="card flex items-center gap-4 p-5">
+      <div class="mb-6 grid grid-cols-2 gap-3 stagger sm:gap-4 xl:grid-cols-4">
+        <div class="card flex items-center gap-3 p-4 sm:gap-4 sm:p-5">
           <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-gold-300 to-gold-500 text-ink-950 shadow-lg">
             <Layers class="h-5 w-5" />
           </div>
@@ -272,7 +371,7 @@ onMounted(() => {
             <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.chapters }}</p>
           </div>
         </div>
-        <div class="card flex items-center gap-4 p-5">
+        <div class="card flex items-center gap-3 p-4 sm:gap-4 sm:p-5">
           <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-emerald-300 to-teal-500 text-ink-950 shadow-lg">
             <BookOpen class="h-5 w-5" />
           </div>
@@ -281,7 +380,7 @@ onMounted(() => {
             <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.sections }}</p>
           </div>
         </div>
-        <div class="card flex items-center gap-4 p-5">
+        <div class="card flex items-center gap-3 p-4 sm:gap-4 sm:p-5">
           <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-sky-300 to-blue-500 text-ink-950 shadow-lg">
             <FileText class="h-5 w-5" />
           </div>
@@ -290,7 +389,7 @@ onMounted(() => {
             <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.materials }}</p>
           </div>
         </div>
-        <div class="card flex items-center gap-4 p-5">
+        <div class="card flex items-center gap-3 p-4 sm:gap-4 sm:p-5">
           <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-slate-200 to-slate-400 text-ink-950 shadow-lg">
             <BookOpen class="h-5 w-5" />
           </div>
@@ -307,15 +406,15 @@ onMounted(() => {
             <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Your course progress</p>
             <p class="font-display text-2xl font-bold text-ink-950">{{ courseProgress.percent }}%</p>
           </div>
-          <p class="text-sm text-slate-500">{{ courseProgress.done }} of {{ courseProgress.total }} materials completed</p>
+          <p class="text-sm text-slate-500 sm:text-right">{{ courseProgress.done }} of {{ courseProgress.total }} materials completed</p>
         </div>
         <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
           <div class="h-2 rounded-full bg-gradient-to-r from-gold-300 to-gold-500 transition-all duration-700" :style="{ width: courseProgress.percent + '%' }" />
         </div>
       </div>
 
-      <div v-if="auth.isTeacher" class="mb-6 flex justify-end">
-        <button class="btn-gold" @click="openChapter()"><Plus class="h-4 w-4" /> Add chapter</button>
+      <div v-if="auth.isTeacher" class="mb-6 flex">
+        <button class="btn-gold w-full sm:ml-auto sm:w-auto" @click="openChapter()"><Plus class="h-4 w-4" /> Add chapter</button>
       </div>
 
       <div v-if="!content.chapters.length" class="card grid place-items-center gap-3 p-12 text-center">
@@ -328,9 +427,9 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-else class="space-y-5">
+      <div v-else class="space-y-4 sm:space-y-5">
         <article v-for="(chapter, chapterIndex) in content.chapters" :key="chapter.id" class="card overflow-hidden">
-          <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-gold-50/60 to-white px-5 py-4">
+          <header class="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-gradient-to-r from-gold-50/60 to-white px-3 py-3 sm:gap-3 sm:px-5 sm:py-4">
             <button
               type="button"
               class="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-ink-950"
@@ -359,14 +458,14 @@ onMounted(() => {
             </div>
           </header>
 
-          <div v-show="!isCollapsed(chapter.id)" class="space-y-4 p-4 sm:p-5">
+          <div v-show="!isCollapsed(chapter.id)" class="space-y-3 p-3 sm:space-y-4 sm:p-5">
             <div v-if="!chapter.sections.length" class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-400">
               No sections yet. {{ auth.isTeacher ? 'Add one below.' : '' }}
             </div>
 
             <div v-for="(section, sectionIndex) in chapter.sections" :key="section.id"
               class="rounded-xl border border-slate-200 bg-white/70">
-              <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
+              <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-3 sm:gap-3 sm:px-4">
                 <span class="grid h-8 min-w-8 place-items-center rounded-lg bg-slate-100 px-2 text-xs font-bold text-slate-600">
                   {{ chapterIndex + 1 }}.{{ sectionIndex + 1 }}
                 </span>
@@ -393,7 +492,7 @@ onMounted(() => {
                   No materials in this section yet.
                 </div>
                 <div v-for="material in section.materials" :key="material.id"
-                  class="flex flex-wrap items-center gap-3 px-4 py-3">
+                  class="flex flex-wrap items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
                   <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(material.type).cls">
                     <component :is="meta(material.type).icon" class="h-4 w-4" />
                   </div>
@@ -411,7 +510,7 @@ onMounted(() => {
                       {{ percentFor(materialKey(chapter, section, material), material.duration) }}%
                     </span>
                   </template>
-                  <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(material, materialKey(chapter, section, material))">
+                  <button class="min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(material, materialKey(chapter, section, material))">
                     Preview
                   </button>
                   <div v-if="auth.isTeacher" class="flex gap-1">
@@ -435,7 +534,7 @@ onMounted(() => {
 
       <!-- Legacy unsectioned lessons -->
       <article v-if="content.lessons.length" class="card mt-6 overflow-hidden">
-        <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+        <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 px-3 py-3 sm:px-5 sm:py-4">
           <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-slate-200 to-slate-400 text-ink-950">
             <BookOpen class="h-5 w-5" />
           </div>
@@ -444,12 +543,12 @@ onMounted(() => {
             <h2 class="font-display text-lg font-bold text-ink-950">Legacy lessons</h2>
             <p class="mt-0.5 text-sm text-slate-500">Existing flat lessons that are not yet part of a chapter.</p>
           </div>
-          <RouterLink v-if="auth.isTeacher" to="/lessons" class="btn-ghost">
+          <RouterLink v-if="auth.isTeacher" to="/lessons" class="btn-ghost w-full sm:w-auto">
             <Pencil class="h-4 w-4" /> Manage lessons
           </RouterLink>
         </header>
         <div class="divide-y divide-slate-100">
-          <div v-for="lesson in content.lessons" :key="lesson.id" class="flex flex-wrap items-center gap-3 px-5 py-3">
+          <div v-for="lesson in content.lessons" :key="lesson.id" class="flex flex-wrap items-center gap-2 px-3 py-3 sm:gap-3 sm:px-5">
             <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(lesson.type).cls">
               <component :is="meta(lesson.type).icon" class="h-4 w-4" />
             </div>
@@ -467,7 +566,7 @@ onMounted(() => {
                 {{ percentFor(lessonKey(lesson), lesson.duration) }}%
               </span>
             </template>
-            <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(lesson, lessonKey(lesson))">
+            <button class="min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="openPreview(lesson, lessonKey(lesson))">
               Preview
             </button>
           </div>
@@ -522,7 +621,7 @@ onMounted(() => {
     </Modal>
 
     <!-- Material editor -->
-    <Modal :open="materialModal" :title="materialEditing ? 'Edit material' : 'New material'" @close="materialModal = false">
+    <Modal :open="materialModal" :title="materialEditing ? 'Edit material' : 'New material'" @close="closeMaterialModal">
       <form class="space-y-4" @submit.prevent="saveMaterial">
         <div>
           <label class="label">Material title</label>
@@ -531,7 +630,12 @@ onMounted(() => {
         <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <label class="label">Type</label>
-            <select v-model="materialForm.type" class="input">
+            <select
+              v-model="materialForm.type"
+              class="input"
+              :disabled="materialUploading"
+              @change="resetMaterialUpload"
+            >
               <option v-for="(option, key) in typeMeta" :key="key" :value="key">{{ option.label }}</option>
             </select>
           </div>
@@ -540,9 +644,47 @@ onMounted(() => {
             <input v-model="materialForm.duration" class="input" maxlength="40" placeholder="e.g. 12 min" />
           </div>
         </div>
-        <div v-if="materialForm.type !== 'text'">
+        <div v-if="materialForm.type === 'video' || materialForm.type === 'link'">
           <label class="label">Resource URL</label>
           <input v-model="materialForm.url" class="input" maxlength="2048" placeholder="https://…" />
+        </div>
+        <div
+          v-else-if="materialForm.type === 'audio' || materialForm.type === 'pdf'"
+          class="space-y-2"
+        >
+          <label class="label">{{ materialForm.type === 'audio' ? 'Audio file' : 'PDF file' }}</label>
+          <input
+            type="file"
+            class="input py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-gold-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-gold-700"
+            :accept="materialForm.type === 'audio' ? 'audio/*' : 'application/pdf,.pdf'"
+            :disabled="materialUploading"
+            @change="handleMaterialFile"
+          />
+          <p v-if="materialFile" class="text-xs text-slate-500">
+            {{ materialFile.name }} · {{ formatFileSize(materialFile.size) }}
+          </p>
+          <div v-if="materialUploading" class="space-y-1">
+            <div class="h-2 overflow-hidden rounded-full bg-slate-200">
+              <div
+                class="h-2 rounded-full bg-gold-500 transition-all"
+                :style="{ width: materialUploadProgress + '%' }"
+              />
+            </div>
+            <p class="text-xs text-slate-500">Uploading to Google Drive… {{ materialUploadProgress }}%</p>
+          </div>
+          <p v-if="materialUploadError" class="text-xs font-medium text-rose-600">{{ materialUploadError }}</p>
+          <a
+            v-if="materialForm.url && !materialFile"
+            :href="materialForm.url"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-gold-700 hover:underline"
+          >
+            <ExternalLink class="h-3.5 w-3.5" /> View current file
+          </a>
+          <p v-else-if="!materialForm.url && !materialFile" class="text-xs text-slate-400">
+            The file will be uploaded to Google Drive and shown inline for students.
+          </p>
         </div>
         <div>
           <label class="label">{{ materialForm.type === 'text' ? 'Content' : 'Notes' }}</label>
@@ -552,10 +694,16 @@ onMounted(() => {
           <label class="label">Order</label>
           <input v-model.number="materialForm.order" class="input" type="number" min="0" max="9999" />
         </div>
-        <button class="btn-gold w-full justify-center py-3" :disabled="content.saving">
-          <Loader2 v-if="content.saving" class="h-4 w-4 animate-spin" />
+        <button
+          class="btn-gold w-full justify-center py-3"
+          :disabled="content.saving || materialUploading"
+        >
+          <Loader2 v-if="content.saving || materialUploading" class="h-4 w-4 animate-spin" />
           <Save v-else class="h-4 w-4" />
-          {{ materialEditing ? 'Save material' : 'Create material' }}
+          <template v-if="materialUploading">
+            Uploading {{ materialUploadProgress }}%…
+          </template>
+          <template v-else>{{ materialEditing ? 'Save material' : 'Create material' }}</template>
         </button>
       </form>
     </Modal>
@@ -612,13 +760,22 @@ onMounted(() => {
           />
         </template>
 
-        <audio
-          v-else-if="preview.type === 'audio' && preview.url"
-          :src="preview.url"
-          controls
-          preload="metadata"
-          class="w-full"
-        />
+        <template v-else-if="preview.type === 'audio' && preview.url">
+          <iframe
+            v-if="driveFileId(preview.url)"
+            :src="preview.url"
+            class="h-32 w-full rounded-xl bg-white ring-1 ring-slate-200"
+            title="Audio preview"
+            allow="autoplay"
+          />
+          <audio
+            v-else
+            :src="preview.url"
+            controls
+            preload="metadata"
+            class="w-full"
+          />
+        </template>
 
         <iframe
           v-else-if="preview.type === 'pdf' && preview.url"

@@ -64,7 +64,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 
     <!-- Sidebar -->
     <aside
-      class="fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-hidden bg-ink-950 text-slate-300 shadow-2xl transition-[width,transform] duration-300 ease-out lg:z-40 lg:shadow-none"
+      class="fixed inset-y-0 left-0 z-50 flex w-[min(18rem,88vw)] flex-col overflow-hidden bg-ink-950 text-slate-300 shadow-2xl transition-[width,transform] duration-300 ease-out lg:z-40 lg:w-72 lg:shadow-none"
       :class="[
         collapsed ? 'lg:w-20' : 'lg:w-72',
         mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
@@ -86,7 +86,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
       </div>
 
       <!-- Nav -->
-      <nav class="relative mt-2 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <nav aria-label="Main navigation" class="relative mt-2 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         <router-link
           v-for="item in visibleNav" :key="item.to" :to="item.to" :title="item.label"
           class="group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-medium transition-all duration-200"
@@ -142,23 +142,25 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
     >
       <!-- Topbar -->
       <header
-        class="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200/70 bg-white/70 px-4 py-3.5 backdrop-blur-xl transition-shadow duration-300 sm:gap-4 sm:px-6 lg:px-8"
+        class="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200/70 bg-white/85 px-3 py-2.5 backdrop-blur-xl transition-shadow duration-300 sm:gap-4 sm:px-6 sm:py-3.5 lg:px-8"
         :class="scrolled ? 'shadow-[0_10px_30px_-18px_rgba(10,13,23,0.35)]' : ''"
       >
         <button
-          class="grid h-10 w-10 place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-ink-950 active:scale-95"
+          class="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-ink-950 active:scale-95"
           aria-label="Toggle sidebar"
           @click="toggleSidebar"
         >
           <Menu class="h-5 w-5" />
         </button>
 
-        <div class="relative max-w-md flex-1">
+        <div class="relative hidden max-w-md flex-1 sm:block">
           <Search class="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input class="input pl-10" placeholder="Search courses, lessons, people…" />
         </div>
 
-        <div class="ml-auto flex items-center gap-2 sm:gap-3">
+        <p class="min-w-0 flex-1 truncate font-display text-sm font-semibold text-ink-950 sm:hidden">{{ route.meta.title }}</p>
+
+        <div class="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
           <button class="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-500 transition hover:border-gold-400 hover:text-gold-600 hover:shadow-md">
             <Bell class="h-5 w-5" />
             <span class="pulse-dot absolute right-2 top-2 h-2 w-2 rounded-full bg-gold-500 ring-2 ring-white" />
@@ -170,7 +172,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
         </div>
       </header>
 
-      <main class="flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:p-8">
+      <main class="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:p-8">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
             <component :is="Component" />
@@ -178,7 +180,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
         </router-view>
       </main>
 
-      <footer class="px-4 pb-6 text-center text-xs text-slate-400 sm:px-6 lg:px-8">
+      <footer class="px-4 pb-6 text-center text-[11px] leading-relaxed text-slate-400 sm:px-6 sm:text-xs lg:px-8">
         © 2026 GkiMenteng Learning Suite — Crafted with Vue 3 &amp; Tailwind CSS v4
       </footer>
     </div>

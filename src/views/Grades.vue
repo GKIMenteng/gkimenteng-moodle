@@ -44,7 +44,7 @@ const gradeFor = (row, assignmentId) =>
   <div>
     <PageHeader title="Grades" :subtitle="auth.isTeacher ? 'Review grades for courses you manage.' : 'Your graded assignment results.'" />
 
-    <div v-if="availableCourses.length" class="mb-6 max-w-md">
+    <div v-if="availableCourses.length" class="mb-6 w-full sm:max-w-md">
       <label class="label" for="grades-course">Course</label>
       <select id="grades-course" v-model="selectedCourseId" class="input">
         <option v-for="course in availableCourses" :key="course.id" :value="course.id">
@@ -69,7 +69,29 @@ const gradeFor = (row, assignmentId) =>
     <div v-else-if="!gradeRows.length" class="card p-10 text-center text-slate-500">
       No assignment grades have been recorded for this course yet.
     </div>
-    <div v-else class="card animate-fade-up overflow-x-auto">
+    <div v-else class="animate-fade-up">
+      <div class="space-y-3 lg:hidden">
+        <article v-for="row in gradeRows" :key="row.studentId" class="card p-4">
+          <div class="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-gold-300 to-gold-500 text-xs font-bold text-ink-950">
+                {{ row.student.split(' ').map(word => word[0]).join('') }}
+              </div>
+              <span class="truncate font-semibold text-ink-950">{{ row.student }}</span>
+            </div>
+            <span class="badge shrink-0 ring-1" :class="row.avg >= 85 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-gold-50 text-gold-700 ring-gold-200'">
+              {{ row.avg.toFixed(1) }} avg
+            </span>
+          </div>
+          <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+            <div v-for="item in content.gradeItems" :key="item.id" class="min-w-0">
+              <dt class="truncate text-xs text-slate-400">{{ item.title }}</dt>
+              <dd class="mt-0.5 text-sm font-semibold text-slate-700">{{ gradeFor(row, item.id) ?? '—' }}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+      <div class="card hidden overflow-x-auto lg:block">
       <table class="w-full min-w-[640px] text-left text-sm">
         <thead>
           <tr class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wider text-slate-400">
@@ -100,6 +122,7 @@ const gradeFor = (row, assignmentId) =>
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
   </div>
 </template>

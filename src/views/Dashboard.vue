@@ -24,16 +24,16 @@ const iconMap = { upload: Activity, message: Activity, award: Award, user: Users
     />
 
     <!-- Statistics -->
-    <div class="grid gap-5 stagger sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 stagger sm:gap-5 xl:grid-cols-4">
       <StatCard label="Total Students" :value="data.users.filter(u => u.role === 'student').length" trend="+8 this month" :icon="Users" />
       <StatCard label="Active Courses" :value="availableCourses.filter(c => c.status === 'published').length" trend="Published courses" :icon="BookOpen" accent="from-emerald-300 to-teal-500" />
       <StatCard label="Avg. Completion" value="76%" trend="+4.2% vs last term" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
       <StatCard label="Certificates Issued" value="312" trend="+19 this week" :icon="Award" accent="from-rose-300 to-pink-500" />
     </div>
 
-    <div class="mt-8 grid gap-6 animate-fade-up lg:grid-cols-3" style="animation-delay: 0.18s">
+    <div class="mt-6 grid gap-4 animate-fade-up sm:mt-8 sm:gap-6 lg:grid-cols-3" style="animation-delay: 0.18s">
       <!-- Recent activity -->
-      <div class="card p-6 lg:col-span-2">
+      <div class="card min-w-0 p-4 sm:p-6 lg:col-span-2">
         <div class="mb-5 flex items-center gap-2">
           <Activity class="h-5 w-5 text-gold-600" />
           <h2 class="font-display text-lg font-bold text-ink-950">Recent Activity</h2>
@@ -52,7 +52,7 @@ const iconMap = { upload: Activity, message: Activity, award: Award, user: Users
       </div>
 
       <!-- Upcoming tasks -->
-      <div class="card p-6">
+      <div class="card min-w-0 p-4 sm:p-6">
         <div class="mb-5 flex items-center gap-2">
           <Clock class="h-5 w-5 text-gold-600" />
           <h2 class="font-display text-lg font-bold text-ink-950">Upcoming Tasks</h2>

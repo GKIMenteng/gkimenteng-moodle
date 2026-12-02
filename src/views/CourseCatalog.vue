@@ -48,14 +48,14 @@ const categories = computed(() => [...new Set(coursesStore.published.map(c => c.
     </div>
 
     <!-- Search + categories -->
-    <div class="mb-8 flex animate-fade-up flex-col gap-4 md:flex-row md:items-center" style="animation-delay: 0.05s">
+    <div class="mb-6 flex animate-fade-up flex-col gap-4 sm:mb-8 md:flex-row md:items-center" style="animation-delay: 0.05s">
       <div class="relative max-w-sm flex-1">
         <Search class="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input v-model="q" class="input pl-10" placeholder="Search by title or instructor…" />
       </div>
-      <div class="flex flex-wrap gap-2">
+      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible">
         <button v-for="c in ['All', ...categories]" :key="c"
-          class="rounded-full px-4 py-2 text-xs font-semibold transition"
+          class="shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition"
           :class="cat === c ? 'bg-ink-950 text-gold-300 shadow-lg' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:ring-gold-400'"
           @click="cat = c">{{ c }}</button>
       </div>
@@ -74,13 +74,13 @@ const categories = computed(() => [...new Set(coursesStore.published.map(c => c.
     </div>
 
     <!-- Cards -->
-    <div v-else-if="filtered.length" class="grid gap-6 stagger sm:grid-cols-2 xl:grid-cols-3">
+    <div v-else-if="filtered.length" class="grid gap-4 stagger sm:gap-6 sm:grid-cols-2 xl:grid-cols-3">
       <article v-for="c in filtered" :key="c.id" class="card card-hover group overflow-hidden">
         <div class="relative h-32 overflow-hidden bg-gradient-to-br p-5" :class="c.color">
           <div class="absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/25 blur-xl transition-transform duration-700 group-hover:scale-150" />
           <span class="badge relative bg-white/90 text-ink-950 shadow-sm">{{ c.category }}</span>
         </div>
-        <div class="p-5">
+        <div class="p-4 sm:p-5">
           <h3 class="font-display text-lg font-bold text-ink-950">{{ c.title }}</h3>
           <p class="mt-0.5 text-sm text-slate-500">{{ c.teacher }}</p>
           <div class="mt-3 flex items-center gap-4 text-xs text-slate-500">

@@ -58,7 +58,7 @@ const grade = async (assignment, submission) => {
   <div>
     <PageHeader title="Assignments" subtitle="Assignments and submissions are stored with their Firestore course." />
 
-    <div v-if="availableCourses.length" class="mb-6 max-w-md">
+    <div v-if="availableCourses.length" class="mb-6 w-full sm:max-w-md">
       <label class="label" for="assignment-course">Course</label>
       <select id="assignment-course" v-model="selectedCourseId" class="input">
         <option v-for="course in availableCourses" :key="course.id" :value="course.id">
@@ -78,7 +78,7 @@ const grade = async (assignment, submission) => {
       No published or managed courses are available.
     </div>
     <template v-else>
-      <form v-if="auth.isTeacher" class="card mb-6 grid gap-4 p-5 md:grid-cols-2" @submit.prevent="createAssignment">
+      <form v-if="auth.isTeacher" class="card mb-6 grid gap-4 p-4 sm:p-5 md:grid-cols-2" @submit.prevent="createAssignment">
         <h2 class="font-display text-lg font-bold text-ink-950 md:col-span-2">Create an assignment</h2>
         <div>
           <label class="label">Title</label>
@@ -100,11 +100,11 @@ const grade = async (assignment, submission) => {
       <div v-if="!content.assignments.length" class="card p-10 text-center text-slate-500">
         No assignments have been added to this course yet.
       </div>
-      <div v-else class="grid gap-5 stagger md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="assignment in content.assignments" :key="assignment.id" class="card flex flex-col p-6">
+      <div v-else class="grid gap-4 stagger sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <article v-for="assignment in content.assignments" :key="assignment.id" class="card flex min-w-0 flex-col p-4 sm:p-6">
           <div class="flex items-start justify-between gap-3">
             <span class="badge bg-gold-50 text-gold-700 ring-1 ring-gold-200">Assignment</span>
-            <span class="text-xs font-medium text-slate-400">Due {{ formatDue(assignment.dueAt) }}</span>
+            <span class="text-right text-xs font-medium text-slate-400">Due {{ formatDue(assignment.dueAt) }}</span>
           </div>
           <h3 class="mt-3 font-display text-lg font-bold text-ink-950">{{ assignment.title }}</h3>
           <p v-if="assignment.description" class="mt-2 whitespace-pre-wrap text-sm text-slate-600">{{ assignment.description }}</p>
@@ -135,7 +135,7 @@ const grade = async (assignment, submission) => {
               {{ (content.submissions[assignment.id] || []).length }} submissions
             </p>
             <div v-for="submission in content.submissions[assignment.id] || []" :key="submission.studentId"
-              class="rounded-xl border border-slate-200 p-4">
+              class="rounded-xl border border-slate-200 p-3 sm:p-4">
               <p class="font-semibold text-ink-950">{{ submission.studentName }}</p>
               <p class="mt-1 whitespace-pre-wrap text-sm text-slate-600">{{ submission.note || 'No note provided.' }}</p>
               <div class="mt-3 grid gap-2">

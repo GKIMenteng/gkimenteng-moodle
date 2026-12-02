@@ -96,7 +96,7 @@ const gradeResponse = async (question, response) => {
   <div>
     <PageHeader title="Quiz & Exams" subtitle="Assessments and responses are stored with their Firestore course." />
 
-    <div v-if="availableCourses.length" class="mb-6 max-w-md">
+    <div v-if="availableCourses.length" class="mb-6 w-full sm:max-w-md">
       <label class="label" for="quiz-course">Course</label>
       <select id="quiz-course" v-model="selectedCourseId" class="input">
         <option v-for="course in availableCourses" :key="course.id" :value="course.id">
@@ -116,7 +116,7 @@ const gradeResponse = async (question, response) => {
       No published or managed courses are available.
     </div>
     <template v-else>
-      <div v-if="auth.isTeacher" class="card mb-6 p-5">
+      <div v-if="auth.isTeacher" class="card mb-6 p-4 sm:p-5">
         <h2 class="mb-4 font-display text-lg font-bold text-ink-950">Create a quiz or exam</h2>
         <form class="grid gap-4 sm:grid-cols-3" @submit.prevent="saveQuiz">
           <div class="sm:col-span-1">
@@ -140,7 +140,7 @@ const gradeResponse = async (question, response) => {
         </form>
       </div>
 
-      <div v-if="content.quizzes.length" class="mb-6 max-w-md">
+      <div v-if="content.quizzes.length" class="mb-6 w-full sm:max-w-md">
         <label class="label" for="quiz-select">Assessment</label>
         <select id="quiz-select" v-model="selectedQuizId" class="input">
           <option v-for="quiz in content.quizzes" :key="quiz.id" :value="quiz.id">
@@ -153,7 +153,7 @@ const gradeResponse = async (question, response) => {
         No quizzes or exams have been added to this course yet.
       </div>
       <template v-else-if="selectedQuiz">
-        <div v-if="auth.isTeacher" class="card mb-6 p-5">
+        <div v-if="auth.isTeacher" class="card mb-6 p-4 sm:p-5">
           <h2 class="font-display text-lg font-bold text-ink-950">Add a question</h2>
           <form class="mt-4 grid gap-4 md:grid-cols-2" @submit.prevent="addQuestion">
             <div class="md:col-span-2">
@@ -168,7 +168,7 @@ const gradeResponse = async (question, response) => {
                 <option value="short-answer">Short answer</option>
               </select>
             </div>
-            <div v-if="questionForm.type === 'multiple-choice'" class="grid grid-cols-2 gap-3">
+            <div v-if="questionForm.type === 'multiple-choice'" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div v-for="key in ['optionA', 'optionB', 'optionC', 'optionD']" :key="key">
                 <label class="label">{{ key.slice(-1) }}</label>
                 <input v-model="questionForm[key]" class="input" maxlength="250" required />
@@ -200,7 +200,7 @@ const gradeResponse = async (question, response) => {
           </form>
         </div>
 
-        <div v-if="!started && !attempted" class="card mx-auto max-w-xl p-10 text-center">
+        <div v-if="!started && !attempted" class="card mx-auto max-w-xl p-6 text-center sm:p-10">
           <BrainCircuit class="mx-auto h-12 w-12 text-gold-500" />
           <h2 class="mt-4 font-display text-2xl font-bold text-ink-950">{{ selectedQuiz.title }}</h2>
           <p class="mt-2 text-sm text-slate-500">
@@ -213,13 +213,13 @@ const gradeResponse = async (question, response) => {
           <p v-else class="mt-4 text-sm text-slate-400">This assessment has no questions yet.</p>
         </div>
 
-        <div v-else-if="started" class="mx-auto max-w-2xl space-y-6">
-          <div v-for="(question, index) in currentQuestions" :key="question.id" class="card p-6">
+        <div v-else-if="started" class="mx-auto max-w-2xl space-y-4 sm:space-y-6">
+          <div v-for="(question, index) in currentQuestions" :key="question.id" class="card p-4 sm:p-6">
             <p class="text-xs font-semibold uppercase tracking-wider text-gold-600">Question {{ index + 1 }}</p>
             <p class="mt-2 font-semibold text-ink-950">{{ question.prompt }}</p>
             <div v-if="question.type === 'multiple-choice'" class="mt-4 space-y-2">
               <label v-for="key in ['optionA', 'optionB', 'optionC', 'optionD']" :key="key"
-                class="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm hover:border-gold-400">
+                class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm hover:border-gold-400 sm:px-4">
                 <input v-model="answers[question.id]" type="radio" :name="question.id"
                   :value="question[key]" class="accent-[#c9a227]" />
                 {{ question[key] }}
@@ -241,7 +241,7 @@ const gradeResponse = async (question, response) => {
             Submit answers
           </button>
         </div>
-        <div v-else class="card mx-auto max-w-xl p-10 text-center">
+        <div v-else class="card mx-auto max-w-xl p-6 text-center sm:p-10">
           <CheckCircle2 class="mx-auto h-14 w-14 text-emerald-500" />
           <h2 class="mt-4 font-display text-2xl font-bold text-ink-950">Answers submitted</h2>
           <p class="mt-2 text-slate-500">Your teacher will review your responses.</p>

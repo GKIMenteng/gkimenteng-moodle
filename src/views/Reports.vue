@@ -37,13 +37,13 @@ const gradeRows = computed(() => [...content.gradeRows].sort((a, b) => b.avg - a
       {{ coursesStore.error || content.error }}
     </div>
 
-    <div class="grid gap-5 stagger sm:grid-cols-3">
+    <div class="grid gap-3 stagger sm:grid-cols-3 sm:gap-5">
       <StatCard label="Avg. Course Completion" :value="completion" trend="Across available courses" :icon="Percent" />
       <StatCard label="Assignment Submissions" :value="submissionCount" trend="For the selected course" :icon="UserCheck" accent="from-emerald-300 to-teal-500" />
-      <StatCard label="Avg. Performance" :value="averageGrade" trend="From graded submissions" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
+      <StatCard class="col-span-2 sm:col-span-1" label="Avg. Performance" :value="averageGrade" trend="From graded submissions" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
     </div>
 
-    <div v-if="availableCourses.length" class="mt-8 max-w-md">
+    <div v-if="availableCourses.length" class="mt-6 w-full sm:mt-8 sm:max-w-md">
       <label class="label" for="reports-course">Course report details</label>
       <select id="reports-course" v-model="selectedCourseId" class="input">
         <option v-for="course in availableCourses" :key="course.id" :value="course.id">
@@ -52,8 +52,8 @@ const gradeRows = computed(() => [...content.gradeRows].sort((a, b) => b.avg - a
       </select>
     </div>
 
-    <div class="mt-8 grid gap-6 animate-fade-up lg:grid-cols-2">
-      <div class="card p-6">
+    <div class="mt-6 grid gap-4 animate-fade-up sm:mt-8 sm:gap-6 lg:grid-cols-2">
+      <div class="card min-w-0 p-4 sm:p-6">
         <h2 class="font-display text-lg font-bold text-ink-950">Completion by Course</h2>
         <div v-if="availableCourses.length" class="mt-5 space-y-5">
           <div v-for="course in availableCourses.filter(item => item.status === 'published')" :key="course.id">
@@ -70,13 +70,25 @@ const gradeRows = computed(() => [...content.gradeRows].sort((a, b) => b.avg - a
         <p v-else class="mt-5 text-sm text-slate-400">No courses are available for reporting.</p>
       </div>
 
-      <div class="card p-6">
+      <div class="card min-w-0 p-4 sm:p-6">
         <h2 class="font-display text-lg font-bold text-ink-950">Student Performance</h2>
         <div v-if="content.loading" class="mt-4 text-sm text-slate-400">Loading grades…</div>
         <div v-else-if="!gradeRows.length" class="mt-4 text-sm text-slate-400">
           No graded submissions for this course yet.
         </div>
-        <table v-else class="mt-4 w-full text-left text-sm">
+        <div v-else class="mt-4 space-y-3 sm:hidden">
+          <article v-for="row in gradeRows" :key="row.studentId" class="rounded-xl border border-slate-100 p-3">
+            <div class="flex items-center justify-between gap-3">
+              <span class="min-w-0 truncate font-medium text-slate-700">{{ row.student }}</span>
+              <span class="shrink-0 font-semibold text-ink-950">{{ row.avg.toFixed(1) }}</span>
+            </div>
+            <span class="badge mt-2 ring-1" :class="row.avg >= 85 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : row.avg >= 75 ? 'bg-gold-50 text-gold-700 ring-gold-200' : 'bg-rose-50 text-rose-600 ring-rose-200'">
+              {{ row.avg >= 85 ? 'Excellent' : row.avg >= 75 ? 'Good' : 'At Risk' }}
+            </span>
+          </article>
+        </div>
+        <div v-if="!content.loading && gradeRows.length" class="hidden overflow-x-auto sm:block">
+        <table class="mt-4 w-full min-w-[440px] text-left text-sm">
           <thead>
             <tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-400">
               <th class="py-2 font-semibold">Student</th>
@@ -96,6 +108,7 @@ const gradeRows = computed(() => [...content.gradeRows].sort((a, b) => b.avg - a
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   </div>
