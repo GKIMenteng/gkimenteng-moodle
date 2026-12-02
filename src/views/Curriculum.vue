@@ -1,0 +1,480 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { useCourseSelection } from '../composables/useCourseSelection'
+import PageHeader from '../components/PageHeader.vue'
+import Modal from '../components/Modal.vue'
+import {
+  AlertCircle, BookOpen, ChevronDown, ChevronRight, ExternalLink, FileText,
+  Layers, Link2, Loader2, Music, Pencil, Plus, Save, Trash2, Video,
+} from 'lucide-vue-next'
+
+const route = useRoute()
+const { auth, coursesStore, content, availableCourses, selectedCourseId } = useCourseSelection()
+
+const typeMeta = {
+  text: { label: 'Reading', icon: FileText, cls: 'bg-emerald-50 text-emerald-600 ring-emerald-200' },
+  video: { label: 'Video', icon: Video, cls: 'bg-rose-50 text-rose-600 ring-rose-200' },
+  audio: { label: 'Audio', icon: Music, cls: 'bg-violet-50 text-violet-600 ring-violet-200' },
+  pdf: { label: 'PDF', icon: FileText, cls: 'bg-sky-50 text-sky-600 ring-sky-200' },
+  link: { label: 'Link', icon: Link2, cls: 'bg-amber-50 text-amber-600 ring-amber-200' },
+}
+const meta = (type) => typeMeta[type] || typeMeta.text
+
+const collapsed = ref(new Set())
+const preview = ref(null)
+
+const isCollapsed = (id) => collapsed.value.has(id)
+const toggle = (id) => {
+  const next = new Set(collapsed.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  collapsed.value = next
+}
+
+const chapterModal = ref(false)
+const chapterEditing = ref(null)
+const chapterForm = ref(emptyChapter())
+const sectionModal = ref(false)
+const sectionEditing = ref(null)
+const sectionContext = ref('')
+const sectionForm = ref(emptySection())
+const materialModal = ref(false)
+const materialEditing = ref(null)
+const materialContext = ref({ chapterId: '', sectionId: '' })
+const materialForm = ref(emptyMaterial())
+
+function emptyChapter() {
+  return { title: '', description: '', order: 0 }
+}
+function emptySection() {
+  return { title: '', description: '', order: 0 }
+}
+function emptyMaterial() {
+  return { title: '', type: 'text', duration: '', content: '', url: '', order: 0 }
+}
+
+const refresh = () => content.fetchCourseContent(
+  selectedCourseId.value, auth.user.id, auth.isTeacher,
+)
+
+const openChapter = (chapter = null) => {
+  chapterEditing.value = chapter
+  chapterForm.value = chapter
+    ? { title: chapter.title, description: chapter.description || '', order: chapter.order ?? 0 }
+    : { ...emptyChapter(), order: content.chapters.length }
+  chapterModal.value = true
+}
+
+const openSection = (chapter, section = null) => {
+  sectionContext.value = chapter.id
+  sectionEditing.value = section
+  sectionForm.value = section
+    ? { title: section.title, description: section.description || '', order: section.order ?? 0 }
+    : { ...emptySection(), order: chapter.sections.length }
+  sectionModal.value = true
+}
+
+const openMaterial = (chapter, section, material = null) => {
+  materialContext.value = { chapterId: chapter.id, sectionId: section.id }
+  materialEditing.value = material
+  materialForm.value = material
+    ? {
+        title: material.title,
+        type: material.type || 'text',
+        duration: material.duration || '',
+        content: material.content || '',
+        url: material.url || '',
+        order: material.order ?? 0,
+      }
+    : { ...emptyMaterial(), order: section.materials.length }
+  materialModal.value = true
+}
+
+const saveChapter = async () => {
+  if (!selectedCourseId.value || content.saving) return
+  try {
+    await content.saveChapter(
+      selectedCourseId.value, chapterEditing.value?.id || '', chapterForm.value,
+    )
+    await refresh()
+    chapterModal.value = false
+  } catch { /* surfaced by store */ }
+}
+
+const saveSection = async () => {
+  if (!selectedCourseId.value || !sectionContext.value || content.saving) return
+  try {
+    await content.saveSection(
+      selectedCourseId.value, sectionContext.value,
+      sectionEditing.value?.id || '', sectionForm.value,
+    )
+    await refresh()
+    sectionModal.value = false
+  } catch { /* surfaced by store */ }
+}
+
+const saveMaterial = async () => {
+  if (!selectedCourseId.value || content.saving) return
+  try {
+    await content.saveMaterial(
+      selectedCourseId.value,
+      materialContext.value.chapterId,
+      materialContext.value.sectionId,
+      materialEditing.value?.id || '',
+      materialForm.value,
+    )
+    await refresh()
+    materialModal.value = false
+  } catch { /* surfaced by store */ }
+}
+
+const removeChapter = async (chapter) => {
+  if (!confirm(`Delete chapter “${chapter.title}” with all sections and materials?`)) return
+  try {
+    await content.removeChapter(selectedCourseId.value, chapter.id)
+    await refresh()
+  } catch { /* surfaced by store */ }
+}
+
+const removeSection = async (chapter, section) => {
+  if (!confirm(`Delete section “${section.title}” with all materials?`)) return
+  try {
+    await content.removeSection(selectedCourseId.value, chapter.id, section.id)
+    await refresh()
+  } catch { /* surfaced by store */ }
+}
+
+const removeMaterial = async (chapter, section, material) => {
+  if (!confirm(`Delete material “${material.title}”?`)) return
+  try {
+    await content.removeMaterial(
+      selectedCourseId.value, chapter.id, section.id, material.id,
+    )
+    await refresh()
+  } catch { /* surfaced by store */ }
+}
+
+onMounted(() => {
+  const requested = route.query.course
+  if (typeof requested === 'string' && requested) selectedCourseId.value = requested
+})
+</script>
+
+<template>
+  <div>
+    <PageHeader
+      title="Curriculum"
+      subtitle="Structure each course into chapters, sections, and materials."
+    />
+
+    <div v-if="availableCourses.length" class="mb-6 max-w-md">
+      <label class="label" for="curriculum-course">Course</label>
+      <select id="curriculum-course" v-model="selectedCourseId" class="input">
+        <option v-for="course in availableCourses" :key="course.id" :value="course.id">
+          {{ course.title }}
+        </option>
+      </select>
+    </div>
+
+    <div v-if="content.error || coursesStore?.error" class="mb-6 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+      <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+      {{ content.error || coursesStore.error }}
+    </div>
+
+    <div v-if="content.loading" class="card grid place-items-center gap-3 p-12 text-center">
+      <Loader2 class="h-6 w-6 animate-spin text-gold-500" />
+      <p class="text-sm text-slate-500">Loading curriculum…</p>
+    </div>
+    <div v-else-if="!availableCourses.length" class="card p-10 text-center text-slate-500">
+      No published or managed courses are available.
+    </div>
+    <template v-else>
+      <!-- Summary -->
+      <div class="mb-6 grid gap-4 stagger sm:grid-cols-2 xl:grid-cols-4">
+        <div class="card flex items-center gap-4 p-5">
+          <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-gold-300 to-gold-500 text-ink-950 shadow-lg">
+            <Layers class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Chapters</p>
+            <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.chapters }}</p>
+          </div>
+        </div>
+        <div class="card flex items-center gap-4 p-5">
+          <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-emerald-300 to-teal-500 text-ink-950 shadow-lg">
+            <BookOpen class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Sections</p>
+            <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.sections }}</p>
+          </div>
+        </div>
+        <div class="card flex items-center gap-4 p-5">
+          <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-sky-300 to-blue-500 text-ink-950 shadow-lg">
+            <FileText class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Materials</p>
+            <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.materials }}</p>
+          </div>
+        </div>
+        <div class="card flex items-center gap-4 p-5">
+          <div class="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-slate-200 to-slate-400 text-ink-950 shadow-lg">
+            <BookOpen class="h-5 w-5" />
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Unsectioned</p>
+            <p class="font-display text-2xl font-bold text-ink-950">{{ content.structureStats.legacy }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="auth.isTeacher" class="mb-6 flex justify-end">
+        <button class="btn-gold" @click="openChapter()"><Plus class="h-4 w-4" /> Add chapter</button>
+      </div>
+
+      <div v-if="!content.chapters.length" class="card grid place-items-center gap-3 p-12 text-center">
+        <Layers class="h-10 w-10 text-slate-300" />
+        <div>
+          <p class="font-display text-lg font-bold text-ink-950">No chapters yet</p>
+          <p class="mt-1 text-sm text-slate-400">
+            {{ auth.isTeacher ? 'Add a chapter to start structuring this course.' : 'This course has no structured chapters yet.' }}
+          </p>
+        </div>
+      </div>
+
+      <div v-else class="space-y-5">
+        <article v-for="(chapter, chapterIndex) in content.chapters" :key="chapter.id" class="card overflow-hidden">
+          <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-gold-50/60 to-white px-5 py-4">
+            <button
+              type="button"
+              class="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-ink-950"
+              :aria-label="isCollapsed(chapter.id) ? 'Expand chapter' : 'Collapse chapter'"
+              @click="toggle(chapter.id)"
+            >
+              <ChevronRight v-if="isCollapsed(chapter.id)" class="h-4 w-4" />
+              <ChevronDown v-else class="h-4 w-4" />
+            </button>
+            <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-gold-300 to-gold-500 text-ink-950 shadow">
+              <Layers class="h-5 w-5" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-gold-600">Chapter {{ chapterIndex + 1 }}</p>
+              <h2 class="font-display text-lg font-bold text-ink-950">{{ chapter.title }}</h2>
+              <p v-if="chapter.description" class="mt-0.5 text-sm text-slate-500">{{ chapter.description }}</p>
+            </div>
+            <span class="badge bg-slate-100 text-slate-600 ring-1 ring-slate-200">{{ chapter.sections.length }} sections</span>
+            <div v-if="auth.isTeacher" class="flex gap-1">
+              <button class="rounded-lg p-2 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Edit chapter" @click="openChapter(chapter)">
+                <Pencil class="h-4 w-4" />
+              </button>
+              <button class="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" title="Delete chapter" @click="removeChapter(chapter)">
+                <Trash2 class="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          <div v-show="!isCollapsed(chapter.id)" class="space-y-4 p-4 sm:p-5">
+            <div v-if="!chapter.sections.length" class="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-400">
+              No sections yet. {{ auth.isTeacher ? 'Add one below.' : '' }}
+            </div>
+
+            <div v-for="(section, sectionIndex) in chapter.sections" :key="section.id"
+              class="rounded-xl border border-slate-200 bg-white/70">
+              <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
+                <span class="grid h-8 min-w-8 place-items-center rounded-lg bg-slate-100 px-2 text-xs font-bold text-slate-600">
+                  {{ chapterIndex + 1 }}.{{ sectionIndex + 1 }}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <h3 class="truncate text-sm font-semibold text-ink-950">{{ section.title }}</h3>
+                  <p v-if="section.description" class="truncate text-xs text-slate-400">{{ section.description }}</p>
+                </div>
+                <span class="badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">{{ section.materials.length }} materials</span>
+                <div v-if="auth.isTeacher" class="flex gap-1">
+                  <button class="rounded-lg p-1.5 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Add material" @click="openMaterial(chapter, section)">
+                    <Plus class="h-4 w-4" />
+                  </button>
+                  <button class="rounded-lg p-1.5 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Edit section" @click="openSection(chapter, section)">
+                    <Pencil class="h-4 w-4" />
+                  </button>
+                  <button class="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" title="Delete section" @click="removeSection(chapter, section)">
+                    <Trash2 class="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="divide-y divide-slate-100">
+                <div v-if="!section.materials.length" class="px-4 py-4 text-xs text-slate-400">
+                  No materials in this section yet.
+                </div>
+                <div v-for="material in section.materials" :key="material.id"
+                  class="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(material.type).cls">
+                    <component :is="meta(material.type).icon" class="h-4 w-4" />
+                  </div>
+                  <button class="min-w-0 flex-1 text-left" @click="preview = material">
+                    <p class="truncate text-sm font-medium text-ink-950">{{ material.title }}</p>
+                    <p class="text-xs text-slate-400">
+                      {{ meta(material.type).label }}<span v-if="material.duration"> · {{ material.duration }}</span>
+                    </p>
+                  </button>
+                  <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="preview = material">
+                    Preview
+                  </button>
+                  <div v-if="auth.isTeacher" class="flex gap-1">
+                    <button class="rounded-lg p-1.5 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Edit material" @click="openMaterial(chapter, section, material)">
+                      <Pencil class="h-4 w-4" />
+                    </button>
+                    <button class="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" title="Delete material" @click="removeMaterial(chapter, section, material)">
+                      <Trash2 class="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button v-if="auth.isTeacher" class="btn-ghost" type="button" @click="openSection(chapter)">
+              <Plus class="h-4 w-4" /> Add section
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <!-- Legacy unsectioned lessons -->
+      <article v-if="content.lessons.length" class="card mt-6 overflow-hidden">
+        <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+          <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-slate-200 to-slate-400 text-ink-950">
+            <BookOpen class="h-5 w-5" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Unsectioned materials</p>
+            <h2 class="font-display text-lg font-bold text-ink-950">Legacy lessons</h2>
+            <p class="mt-0.5 text-sm text-slate-500">Existing flat lessons that are not yet part of a chapter.</p>
+          </div>
+          <RouterLink v-if="auth.isTeacher" to="/lessons" class="btn-ghost">
+            <Pencil class="h-4 w-4" /> Manage lessons
+          </RouterLink>
+        </header>
+        <div class="divide-y divide-slate-100">
+          <div v-for="lesson in content.lessons" :key="lesson.id" class="flex flex-wrap items-center gap-3 px-5 py-3">
+            <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg ring-1" :class="meta(lesson.type).cls">
+              <component :is="meta(lesson.type).icon" class="h-4 w-4" />
+            </div>
+            <button class="min-w-0 flex-1 text-left" @click="preview = lesson">
+              <p class="truncate text-sm font-medium text-ink-950">{{ lesson.title }}</p>
+              <p class="text-xs text-slate-400">
+                {{ meta(lesson.type).label }}<span v-if="lesson.duration"> · {{ lesson.duration }}</span>
+              </p>
+            </button>
+            <button class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gold-700 transition hover:bg-gold-50" @click="preview = lesson">
+              Preview
+            </button>
+          </div>
+        </div>
+      </article>
+    </template>
+
+    <!-- Chapter editor -->
+    <Modal :open="chapterModal" :title="chapterEditing ? 'Edit chapter' : 'New chapter'" @close="chapterModal = false">
+      <form class="space-y-4" @submit.prevent="saveChapter">
+        <div>
+          <label class="label">Chapter title</label>
+          <input v-model="chapterForm.title" class="input" required maxlength="120" placeholder="e.g. Foundations of the Faith" />
+        </div>
+        <div>
+          <label class="label">Description</label>
+          <textarea v-model="chapterForm.description" class="input" rows="3" maxlength="2000" placeholder="What this chapter covers…" />
+        </div>
+        <div>
+          <label class="label">Order</label>
+          <input v-model.number="chapterForm.order" class="input" type="number" min="0" max="9999" />
+        </div>
+        <button class="btn-gold w-full justify-center py-3" :disabled="content.saving">
+          <Loader2 v-if="content.saving" class="h-4 w-4 animate-spin" />
+          <Save v-else class="h-4 w-4" />
+          {{ chapterEditing ? 'Save chapter' : 'Create chapter' }}
+        </button>
+      </form>
+    </Modal>
+
+    <!-- Section editor -->
+    <Modal :open="sectionModal" :title="sectionEditing ? 'Edit section' : 'New section'" @close="sectionModal = false">
+      <form class="space-y-4" @submit.prevent="saveSection">
+        <div>
+          <label class="label">Section title</label>
+          <input v-model="sectionForm.title" class="input" required maxlength="120" placeholder="e.g. Weekly readings" />
+        </div>
+        <div>
+          <label class="label">Description</label>
+          <textarea v-model="sectionForm.description" class="input" rows="3" maxlength="2000" placeholder="Optional summary…" />
+        </div>
+        <div>
+          <label class="label">Order</label>
+          <input v-model.number="sectionForm.order" class="input" type="number" min="0" max="9999" />
+        </div>
+        <button class="btn-gold w-full justify-center py-3" :disabled="content.saving">
+          <Loader2 v-if="content.saving" class="h-4 w-4 animate-spin" />
+          <Save v-else class="h-4 w-4" />
+          {{ sectionEditing ? 'Save section' : 'Create section' }}
+        </button>
+      </form>
+    </Modal>
+
+    <!-- Material editor -->
+    <Modal :open="materialModal" :title="materialEditing ? 'Edit material' : 'New material'" @close="materialModal = false">
+      <form class="space-y-4" @submit.prevent="saveMaterial">
+        <div>
+          <label class="label">Material title</label>
+          <input v-model="materialForm.title" class="input" required maxlength="120" placeholder="e.g. Introduction video" />
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="label">Type</label>
+            <select v-model="materialForm.type" class="input">
+              <option v-for="(option, key) in typeMeta" :key="key" :value="key">{{ option.label }}</option>
+            </select>
+          </div>
+          <div>
+            <label class="label">Duration</label>
+            <input v-model="materialForm.duration" class="input" maxlength="40" placeholder="e.g. 12 min" />
+          </div>
+        </div>
+        <div v-if="materialForm.type !== 'text'">
+          <label class="label">Resource URL</label>
+          <input v-model="materialForm.url" class="input" maxlength="2048" placeholder="https://…" />
+        </div>
+        <div>
+          <label class="label">{{ materialForm.type === 'text' ? 'Content' : 'Notes' }}</label>
+          <textarea v-model="materialForm.content" class="input" rows="5" maxlength="20000" :required="materialForm.type === 'text'" />
+        </div>
+        <div>
+          <label class="label">Order</label>
+          <input v-model.number="materialForm.order" class="input" type="number" min="0" max="9999" />
+        </div>
+        <button class="btn-gold w-full justify-center py-3" :disabled="content.saving">
+          <Loader2 v-if="content.saving" class="h-4 w-4 animate-spin" />
+          <Save v-else class="h-4 w-4" />
+          {{ materialEditing ? 'Save material' : 'Create material' }}
+        </button>
+      </form>
+    </Modal>
+
+    <!-- Preview -->
+    <Modal :open="Boolean(preview)" :title="preview?.title || 'Material'" @close="preview = null">
+      <div v-if="preview" class="space-y-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="badge ring-1" :class="meta(preview.type).cls">{{ meta(preview.type).label }}</span>
+          <span v-if="preview.duration" class="text-xs text-slate-400">{{ preview.duration }}</span>
+        </div>
+        <p v-if="preview.content" class="whitespace-pre-wrap leading-relaxed text-slate-600">{{ preview.content }}</p>
+        <a v-if="preview.url" :href="preview.url" target="_blank" rel="noopener" class="btn-gold w-full justify-center py-3">
+          <ExternalLink class="h-4 w-4" /> Open resource
+        </a>
+        <p v-if="!preview.content && !preview.url" class="text-sm text-slate-400">
+          This material does not have any content yet.
+        </p>
+      </div>
+    </Modal>
+  </div>
+</template>

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard, Library, FolderCog, BookOpen, BrainCircuit,
+  LayoutDashboard, Library, FolderCog, Layers, BrainCircuit,
   FileText, GraduationCap, Megaphone, Users, BarChart3,
   Settings, Search, Bell, LogOut, Sparkles, Menu,
 } from 'lucide-vue-next'
@@ -19,13 +19,13 @@ const nav = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/catalog', label: 'Course Catalog', icon: Library },
   { to: '/manage', label: 'Course Management', icon: FolderCog, roles: ['teacher', 'administrator'] },
-  { to: '/lessons', label: 'Lessons', icon: BookOpen },
+  { to: '/curriculum', label: 'Curriculum', icon: Layers },
   { to: '/quiz', label: 'Quiz & Exams', icon: BrainCircuit },
   { to: '/assignments', label: 'Assignments', icon: FileText },
   { to: '/grades', label: 'Grades', icon: GraduationCap },
   { to: '/announcements', label: 'Announcements', icon: Megaphone },
   { to: '/users', label: 'Users', icon: Users, roles: ['administrator'] },
-  { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['teacher', 'administrator'] },
   { to: '/settings', label: 'Settings', icon: Settings, roles: ['administrator'] },
 ]
 

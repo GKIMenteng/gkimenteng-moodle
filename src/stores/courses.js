@@ -34,6 +34,7 @@ const toMillis = (value) => (value?.toMillis ? value.toMillis() : 0)
 
 export const useCoursesStore = defineStore('courses', () => {
   const courses = ref([])
+  const enrolledIds = ref(new Set())
   const loading = ref(false)
   const loaded = ref(false)
   const saving = ref(false)
@@ -57,6 +58,53 @@ export const useCoursesStore = defineStore('courses', () => {
       throw e
     } finally {
       loading.value = false
+    }
+  }
+
+  const fetchEnrollmentStatus = async (userId) => {
+    if (!userId) {
+      enrolledIds.value = new Set()
+      return
+    }
+    try {
+      const { api, db } = await getFirestoreApi()
+      const checks = await Promise.all(courses.value.map(async (course) => {
+        const enrollment = await api.getDoc(api.doc(
+          db, COLLECTION, course.id, 'enrollments', userId,
+        ))
+        return enrollment.exists() ? course.id : null
+      }))
+      enrolledIds.value = new Set(checks.filter(Boolean))
+    } catch (e) {
+      error.value = e?.message || 'Unable to load course enrollments.'
+      throw e
+    }
+  }
+
+  const toggleEnrollment = async (courseId, userId) => {
+    if (!userId) throw new Error('You must be signed in to enroll.')
+    saving.value = true
+    error.value = ''
+    try {
+      const { api, db } = await getFirestoreApi()
+      const enrollmentRef = api.doc(db, COLLECTION, courseId, 'enrollments', userId)
+      if (enrolledIds.value.has(courseId)) {
+        await api.deleteDoc(enrollmentRef)
+        const next = new Set(enrolledIds.value)
+        next.delete(courseId)
+        enrolledIds.value = next
+      } else {
+        await api.setDoc(enrollmentRef, {
+          studentId: userId,
+          enrolledAt: api.serverTimestamp(),
+        })
+        enrolledIds.value = new Set([...enrolledIds.value, courseId])
+      }
+    } catch (e) {
+      error.value = e?.message || 'Unable to update course enrollment.'
+      throw e
+    } finally {
+      saving.value = false
     }
   }
 
@@ -125,8 +173,62 @@ export const useCoursesStore = defineStore('courses', () => {
     error.value = ''
     try {
       const { api, db } = await getFirestoreApi()
+      const coursePath = (name) => [COLLECTION, id, ...name.split('/')]
+      const collectRefs = async (name) => {
+        const snapshot = await api.getDocs(api.collection(db, ...coursePath(name)))
+        return snapshot.docs.map(document => document.ref)
+      }
+
+      const refs = [
+        ...await collectRefs('lessons'),
+        ...await collectRefs('enrollments'),
+      ]
+      const quizzes = await api.getDocs(api.collection(db, ...coursePath('quizzes')))
+      for (const quiz of quizzes.docs) {
+        refs.push(...await collectRefs(`quizzes/${quiz.id}/answerKeys`))
+        const questions = await api.getDocs(
+          api.collection(db, ...coursePath(`quizzes/${quiz.id}/questions`)),
+        )
+        for (const question of questions.docs) {
+          refs.push(...await collectRefs(
+            `quizzes/${quiz.id}/questions/${question.id}/responses`,
+          ))
+          refs.push(question.ref)
+        }
+        refs.push(quiz.ref)
+      }
+
+      const assignments = await api.getDocs(api.collection(db, ...coursePath('assignments')))
+      for (const assignment of assignments.docs) {
+        refs.push(...await collectRefs(`assignments/${assignment.id}/submissions`))
+        refs.push(assignment.ref)
+      }
+
+      const chapters = await api.getDocs(api.collection(db, ...coursePath('chapters')))
+      for (const chapter of chapters.docs) {
+        const sections = await api.getDocs(
+          api.collection(db, ...coursePath(`chapters/${chapter.id}/sections`)),
+        )
+        for (const section of sections.docs) {
+          refs.push(...await collectRefs(
+            `chapters/${chapter.id}/sections/${section.id}/materials`,
+          ))
+          refs.push(section.ref)
+        }
+        refs.push(chapter.ref)
+      }
+
+      for (let index = 0; index < refs.length; index += 400) {
+        const batch = api.writeBatch(db)
+        refs.slice(index, index + 400).forEach(reference => batch.delete(reference))
+        await batch.commit()
+      }
+
       await api.deleteDoc(api.doc(db, COLLECTION, id))
       courses.value = courses.value.filter(c => c.id !== id)
+      const nextEnrollments = new Set(enrolledIds.value)
+      nextEnrollments.delete(id)
+      enrolledIds.value = nextEnrollments
     } catch (e) {
       error.value = e?.message || 'Unable to delete course.'
       throw e
@@ -135,28 +237,9 @@ export const useCoursesStore = defineStore('courses', () => {
     }
   }
 
-  const seedCourses = async (templates, owner) => {
-    saving.value = true
-    error.value = ''
-    try {
-      const { api, db } = await getFirestoreApi()
-      const batch = api.writeBatch(db)
-      templates.forEach((t) => {
-        const ref = api.doc(api.collection(db, COLLECTION))
-        batch.set(ref, buildDoc(t, owner, api))
-      })
-      await batch.commit()
-      await fetchCourses()
-    } catch (e) {
-      error.value = e?.message || 'Unable to seed courses.'
-      throw e
-    } finally {
-      saving.value = false
-    }
-  }
-
   return {
-    courses, published, categories, loading, loaded, saving, error,
-    fetchCourses, createCourse, updateCourse, toggleArchive, removeCourse, seedCourses,
+    courses, published, categories, enrolledIds, loading, loaded, saving, error,
+    fetchCourses, fetchEnrollmentStatus, toggleEnrollment,
+    createCourse, updateCourse, toggleArchive, removeCourse,
   }
 })

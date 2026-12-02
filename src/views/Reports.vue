@@ -1,57 +1,96 @@
 <script setup>
-import { useDataStore } from '../stores/data'
+import { computed } from 'vue'
+import { useCourseSelection } from '../composables/useCourseSelection'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
-import { TrendingUp, UserCheck, Percent } from 'lucide-vue-next'
+import { AlertCircle, Percent, TrendingUp, UserCheck } from 'lucide-vue-next'
 
-const data = useDataStore()
+const { content, coursesStore, availableCourses, selectedCourseId } = useCourseSelection()
+
+const completion = computed(() => {
+  if (!availableCourses.value.length) return '—'
+  const average = availableCourses.value.reduce((sum, course) => sum + course.progress, 0) /
+    availableCourses.value.length
+  return `${average.toFixed(0)}%`
+})
+
+const submissionCount = computed(() =>
+  Object.values(content.submissions).reduce((sum, items) => sum + items.length, 0),
+)
+
+const averageGrade = computed(() => {
+  if (!content.gradeRows.length) return '—'
+  const average = content.gradeRows.reduce((sum, row) => sum + row.avg, 0) /
+    content.gradeRows.length
+  return `${average.toFixed(1)}`
+})
+
+const gradeRows = computed(() => [...content.gradeRows].sort((a, b) => b.avg - a.avg))
 </script>
 
 <template>
   <div>
-    <PageHeader title="Reports" subtitle="Completion, participation, and performance analytics." />
+    <PageHeader title="Reports" subtitle="Course completion and grade reports from Firestore." />
 
-    <div class="grid gap-5 stagger sm:grid-cols-3">
-      <StatCard label="Course Completion" value="76%" trend="+4.2% this term" :icon="Percent" />
-      <StatCard label="Active Participation" value="84%" trend="+6.1% this term" :icon="UserCheck" accent="from-emerald-300 to-teal-500" />
-      <StatCard label="Avg. Performance" value="B+" trend="top 12% nationally" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
+    <div v-if="coursesStore.error || content.error" class="mb-6 flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+      <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+      {{ coursesStore.error || content.error }}
     </div>
 
-    <div class="mt-8 grid gap-6 animate-fade-up lg:grid-cols-2" style="animation-delay: 0.18s">
-      <!-- Completion per course -->
+    <div class="grid gap-5 stagger sm:grid-cols-3">
+      <StatCard label="Avg. Course Completion" :value="completion" trend="Across available courses" :icon="Percent" />
+      <StatCard label="Assignment Submissions" :value="submissionCount" trend="For the selected course" :icon="UserCheck" accent="from-emerald-300 to-teal-500" />
+      <StatCard label="Avg. Performance" :value="averageGrade" trend="From graded submissions" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
+    </div>
+
+    <div v-if="availableCourses.length" class="mt-8 max-w-md">
+      <label class="label" for="reports-course">Course report details</label>
+      <select id="reports-course" v-model="selectedCourseId" class="input">
+        <option v-for="course in availableCourses" :key="course.id" :value="course.id">
+          {{ course.title }}
+        </option>
+      </select>
+    </div>
+
+    <div class="mt-8 grid gap-6 animate-fade-up lg:grid-cols-2">
       <div class="card p-6">
         <h2 class="font-display text-lg font-bold text-ink-950">Completion by Course</h2>
-        <div class="mt-5 space-y-5">
-          <div v-for="c in data.courses.filter(x => x.status === 'published')" :key="c.id">
+        <div v-if="availableCourses.length" class="mt-5 space-y-5">
+          <div v-for="course in availableCourses.filter(item => item.status === 'published')" :key="course.id">
             <div class="mb-1.5 flex justify-between text-sm">
-              <span class="font-medium text-slate-700">{{ c.title }}</span>
-              <span class="font-semibold text-gold-700">{{ c.progress }}%</span>
+              <span class="font-medium text-slate-700">{{ course.title }}</span>
+              <span class="font-semibold text-gold-700">{{ course.progress }}%</span>
             </div>
             <div class="h-2.5 overflow-hidden rounded-full bg-slate-100">
-              <div class="h-full rounded-full bg-gradient-to-r from-gold-300 to-gold-500 transition-all duration-700" :style="{ width: c.progress + '%' }" />
+              <div class="h-full rounded-full bg-gradient-to-r from-gold-300 to-gold-500 transition-all duration-700"
+                :style="{ width: `${course.progress}%` }" />
             </div>
           </div>
         </div>
+        <p v-else class="mt-5 text-sm text-slate-400">No courses are available for reporting.</p>
       </div>
 
-      <!-- Performance table -->
       <div class="card p-6">
         <h2 class="font-display text-lg font-bold text-ink-950">Student Performance</h2>
-        <table class="mt-4 w-full text-left text-sm">
+        <div v-if="content.loading" class="mt-4 text-sm text-slate-400">Loading grades…</div>
+        <div v-else-if="!gradeRows.length" class="mt-4 text-sm text-slate-400">
+          No graded submissions for this course yet.
+        </div>
+        <table v-else class="mt-4 w-full text-left text-sm">
           <thead>
             <tr class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-400">
               <th class="py-2 font-semibold">Student</th>
               <th class="py-2 text-center font-semibold">Score</th>
-              <th class="py-2 text-right font-semibold">Trend</th>
+              <th class="py-2 text-right font-semibold">Standing</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="g in [...data.gradebook].sort((a, b) => b.avg - a.avg)" :key="g.student" class="border-b border-slate-100">
-              <td class="py-3 font-medium text-slate-700">{{ g.student }}</td>
-              <td class="py-3 text-center font-semibold text-ink-950">{{ g.avg.toFixed(1) }}</td>
+            <tr v-for="row in gradeRows" :key="row.studentId" class="border-b border-slate-100">
+              <td class="py-3 font-medium text-slate-700">{{ row.student }}</td>
+              <td class="py-3 text-center font-semibold text-ink-950">{{ row.avg.toFixed(1) }}</td>
               <td class="py-3 text-right">
-                <span class="badge ring-1" :class="g.avg >= 85 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : g.avg >= 75 ? 'bg-gold-50 text-gold-700 ring-gold-200' : 'bg-rose-50 text-rose-600 ring-rose-200'">
-                  {{ g.avg >= 85 ? 'Excellent' : g.avg >= 75 ? 'Good' : 'At Risk' }}
+                <span class="badge ring-1" :class="row.avg >= 85 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : row.avg >= 75 ? 'bg-gold-50 text-gold-700 ring-gold-200' : 'bg-rose-50 text-rose-600 ring-rose-200'">
+                  {{ row.avg >= 85 ? 'Excellent' : row.avg >= 75 ? 'Good' : 'At Risk' }}
                 </span>
               </td>
             </tr>

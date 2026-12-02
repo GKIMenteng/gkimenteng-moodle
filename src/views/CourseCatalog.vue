@@ -1,16 +1,33 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useDataStore } from '../stores/data'
 import { useCoursesStore } from '../stores/courses'
+import { useAuthStore } from '../stores/auth'
 import PageHeader from '../components/PageHeader.vue'
 import { Search, Users, BookOpen, CheckCircle2, Loader2 } from 'lucide-vue-next'
 
-const data = useDataStore()
 const coursesStore = useCoursesStore()
+const auth = useAuthStore()
 const q = ref('')
 const cat = ref('All')
 
-onMounted(() => { if (!coursesStore.loaded) coursesStore.fetchCourses().catch(() => {}) })
+const load = async () => {
+  try {
+    if (!coursesStore.loaded) await coursesStore.fetchCourses()
+    await coursesStore.fetchEnrollmentStatus(auth.user.id)
+  } catch {
+    // The store exposes the error to the page.
+  }
+}
+
+const toggleEnrollment = async (courseId) => {
+  try {
+    await coursesStore.toggleEnrollment(courseId, auth.user.id)
+  } catch {
+    // The store exposes the error to the page.
+  }
+}
+
+onMounted(load)
 
 const filtered = computed(() =>
   coursesStore.published.filter(c =>
@@ -25,6 +42,10 @@ const categories = computed(() => [...new Set(coursesStore.published.map(c => c.
 <template>
   <div>
     <PageHeader title="Course Catalog" subtitle="Explore programs crafted by world-class faculty." />
+
+    <div v-if="coursesStore.error" class="mb-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">
+      {{ coursesStore.error }}
+    </div>
 
     <!-- Search + categories -->
     <div class="mb-8 flex animate-fade-up flex-col gap-4 md:flex-row md:items-center" style="animation-delay: 0.05s">
@@ -67,15 +88,15 @@ const categories = computed(() => [...new Set(coursesStore.published.map(c => c.
             <span class="inline-flex items-center gap-1"><Users class="h-3.5 w-3.5" /> {{ c.students }} students</span>
           </div>
           <!-- Progress if enrolled -->
-          <div v-if="data.enrolledIds.has(c.id)" class="mt-4">
+          <div v-if="coursesStore.enrolledIds.has(c.id)" class="mt-4">
             <div class="h-1.5 rounded-full bg-slate-100">
               <div class="h-1.5 rounded-full bg-gradient-to-r from-gold-300 to-gold-500 transition-all duration-700" :style="{ width: c.progress + '%' }" />
             </div>
             <p class="mt-1 text-xs font-medium text-gold-700">{{ c.progress }}% complete</p>
           </div>
-          <button class="mt-4 w-full" :class="data.enrolledIds.has(c.id) ? 'btn-ghost' : 'btn-gold'" @click="data.enroll(c.id)">
-            <CheckCircle2 v-if="data.enrolledIds.has(c.id)" class="h-4 w-4" />
-            {{ data.enrolledIds.has(c.id) ? 'Enrolled — click to leave' : 'Enroll Now' }}
+          <button class="mt-4 w-full" :disabled="coursesStore.saving" :class="coursesStore.enrolledIds.has(c.id) ? 'btn-ghost' : 'btn-gold'" @click="toggleEnrollment(c.id)">
+            <CheckCircle2 v-if="coursesStore.enrolledIds.has(c.id)" class="h-4 w-4" />
+            {{ coursesStore.enrolledIds.has(c.id) ? 'Enrolled — click to leave' : 'Enroll Now' }}
           </button>
         </div>
       </article>

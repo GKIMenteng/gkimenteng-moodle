@@ -1,12 +1,18 @@
 <script setup>
+import { computed } from 'vue'
 import { useDataStore } from '../stores/data'
 import { useAuthStore } from '../stores/auth'
+import { useCourseSelection } from '../composables/useCourseSelection'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import { Users, BookOpen, TrendingUp, Award, Clock, Activity } from 'lucide-vue-next'
 
 const data = useDataStore()
 const auth = useAuthStore()
+const { availableCourses, selectedCourse, content } = useCourseSelection()
+const upcomingAssignments = computed(() => content.assignments.filter((assignment) =>
+  !content.submissions[assignment.id]?.some(item => item.studentId === auth.user?.id),
+))
 const iconMap = { upload: Activity, message: Activity, award: Award, user: Users }
 </script>
 
@@ -20,7 +26,7 @@ const iconMap = { upload: Activity, message: Activity, award: Award, user: Users
     <!-- Statistics -->
     <div class="grid gap-5 stagger sm:grid-cols-2 xl:grid-cols-4">
       <StatCard label="Total Students" :value="data.users.filter(u => u.role === 'student').length" trend="+8 this month" :icon="Users" />
-      <StatCard label="Active Courses" :value="data.courses.filter(c => c.status === 'published').length" trend="2 new this week" :icon="BookOpen" accent="from-emerald-300 to-teal-500" />
+      <StatCard label="Active Courses" :value="availableCourses.filter(c => c.status === 'published').length" trend="Published courses" :icon="BookOpen" accent="from-emerald-300 to-teal-500" />
       <StatCard label="Avg. Completion" value="76%" trend="+4.2% vs last term" :icon="TrendingUp" accent="from-sky-300 to-blue-500" />
       <StatCard label="Certificates Issued" value="312" trend="+19 this week" :icon="Award" accent="from-rose-300 to-pink-500" />
     </div>
@@ -52,13 +58,15 @@ const iconMap = { upload: Activity, message: Activity, award: Award, user: Users
           <h2 class="font-display text-lg font-bold text-ink-950">Upcoming Tasks</h2>
         </div>
         <ul class="space-y-3">
-          <li v-for="a in data.assignments.filter(x => x.status === 'pending')" :key="a.id"
+          <li v-for="a in upcomingAssignments" :key="a.id"
               class="rounded-xl border border-slate-200 p-4 transition hover:border-gold-300 hover:bg-gold-50/40">
             <p class="text-sm font-semibold text-ink-950">{{ a.title }}</p>
-            <p class="mt-0.5 text-xs text-slate-500">{{ a.course }}</p>
-            <span class="badge mt-2 bg-amber-50 text-amber-700 ring-1 ring-amber-200">Due {{ a.due }}</span>
+            <p class="mt-0.5 text-xs text-slate-500">{{ selectedCourse?.title }}</p>
+            <span class="badge mt-2 bg-amber-50 text-amber-700 ring-1 ring-amber-200">
+              Due {{ a.dueAt?.toDate ? a.dueAt.toDate().toLocaleDateString() : '—' }}
+            </span>
           </li>
-          <p v-if="!data.assignments.some(x => x.status === 'pending')" class="text-sm text-slate-400">All clear — nothing due.</p>
+          <p v-if="!upcomingAssignments.length" class="text-sm text-slate-400">All clear — nothing due.</p>
         </ul>
       </div>
     </div>

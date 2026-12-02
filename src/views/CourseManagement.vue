@@ -2,27 +2,21 @@
 import { ref, computed, onMounted } from 'vue'
 import { useCoursesStore } from '../stores/courses'
 import { useAuthStore } from '../stores/auth'
-import { useDataStore } from '../stores/data'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import {
   Plus, Pencil, Archive, ArchiveRestore, Trash2, RefreshCw,
-  Loader2, AlertCircle, BookOpen, Sparkles,
+  Loader2, AlertCircle, BookOpen, Sparkles, Layers,
 } from 'lucide-vue-next'
 
 const coursesStore = useCoursesStore()
 const auth = useAuthStore()
-const data = useDataStore()
 
 const showModal = ref(false)
 const editing = ref(null)
 const form = ref(emptyForm())
 
 const isAdmin = computed(() => auth.user?.role === 'administrator')
-const canSeed = computed(() =>
-  isAdmin.value && !coursesStore.loading && !coursesStore.courses.length,
-)
-
 const visibleCourses = computed(() =>
   isAdmin.value
     ? coursesStore.courses
@@ -81,11 +75,6 @@ const remove = async (course) => {
   } catch { /* surfaced by store */ }
 }
 
-const seedSample = async () => {
-  try {
-    await coursesStore.seedCourses(data.courses, auth.user)
-  } catch { /* surfaced by store */ }
-}
 </script>
 
 <template>
@@ -154,14 +143,11 @@ const seedSample = async () => {
       <div>
         <p class="font-display text-lg font-bold text-ink-950">No courses yet</p>
         <p class="mt-1 text-sm text-slate-400">
-          {{ isAdmin ? 'Create your first course, or load the sample catalog.' : 'Create your first course to get started.' }}
+          Create your first course to get started.
         </p>
       </div>
       <div class="flex flex-wrap justify-center gap-2">
         <button class="btn-gold" @click="openCreate"><Plus class="h-4 w-4" /> New Course</button>
-        <button v-if="canSeed" class="btn-ghost" :disabled="coursesStore.saving" @click="seedSample">
-          <Sparkles class="h-4 w-4" /> Load sample courses
-        </button>
       </div>
     </div>
 
@@ -202,6 +188,9 @@ const seedSample = async () => {
             </td>
             <td class="px-6 py-4">
               <div class="flex justify-end gap-2">
+                <RouterLink :to="`/curriculum?course=${c.id}`" class="rounded-lg p-2 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Manage curriculum">
+                  <Layers class="h-4 w-4" />
+                </RouterLink>
                 <button class="rounded-lg p-2 text-slate-400 transition hover:bg-gold-50 hover:text-gold-700" title="Edit" @click="openEdit(c)">
                   <Pencil class="h-4 w-4" />
                 </button>
@@ -233,7 +222,7 @@ const seedSample = async () => {
           </div>
           <div>
             <label class="label">Instructor</label>
-            <input v-model="form.teacher" class="input" required />
+            <input v-model="form.teacher" class="input" required :disabled="!isAdmin" />
           </div>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
